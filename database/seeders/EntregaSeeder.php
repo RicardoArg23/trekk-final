@@ -31,9 +31,19 @@ use Illuminate\Support\Facades\Storage;
  * Usuarios: admin@trekk.com / admin123 y juan@test.com / password123.
  * El resto de los clientes usa la contraseña password123.
  * Todas las personas son ficticias. Los importes están en USD.
+ *
+ * Todas las fechas son relativas al día en que se carga, así la demo sirve cualquier día:
+ *  - Salidas finalizadas: entre 30 y 60 días atrás (CU 20 y CU 27).
+ *  - Salidas próximas: a más de 48 hs (reservables, RN-01 del CU 9), con margen para cargar (24 hs)
+ *    y verificar (12 hs) certificados, y alguna a más de 7 / 20 días para poder modificarla (CU 10).
+ *  - Convenios de los refugios: cubren desde 90 días atrás hasta 180 días adelante.
+ * La reserva con seña vence a las 24 hs de cargada (RF-17): conviene cargar el seeder el mismo día de la demo.
  */
 class EntregaSeeder extends Seeder
 {
+    /** Día en que se carga el seeder, a las 00:00. Todas las fechas se calculan a partir de él. */
+    private Carbon $hoy;
+
     /** @var array<string, Cliente> */
     private array $clientes = [];
 
@@ -54,6 +64,8 @@ class EntregaSeeder extends Seeder
 
     public function run(): void
     {
+        $this->hoy = now()->startOfDay();
+
         $this->crearUsuarios();
         $this->crearEmpleados();
         $this->crearCatalogos();
@@ -180,11 +192,12 @@ class EntregaSeeder extends Seeder
                 'ubicacion' => $ubicacion,
             ]);
 
+            // Cubre las salidas finalizadas y las próximas
             Convenio::create([
                 'refugio_id' => $this->refugios[$clave]->id,
-                'nombre_convenio' => "Convenio temporada 2026 - $nombre",
-                'fecha_inicio' => '2026-09-01',
-                'fecha_fin' => '2027-04-30',
+                'nombre_convenio' => "Convenio temporada {$this->hoy->year} - $nombre",
+                'fecha_inicio' => $this->dia(-90),
+                'fecha_fin' => $this->dia(180),
                 'camas_totales' => $camas,
                 'camas_disponibles' => $camas,
                 'precio_cama' => $precioCama,
@@ -243,143 +256,169 @@ class EntregaSeeder extends Seeder
 
     private function crearSalidasFinalizadas(): void
     {
-        $salida = $this->salida('tres', '2026-10-10', '07:30:00', 12, 90, 'pedro', [], ['bastones']);
+        $inicio = $this->dia(-50);
+        $salida = $this->salida('tres', $inicio, '07:30:00', 12, 90, 'pedro', [], ['bastones']);
         $paquete = $this->paquete($salida, 'Laguna de los Tres esencial', ['almuerzo']);
         $this->finalizar($salida);
 
-        $this->conformidad($this->reserva('juan', $paquete, Reserva::ESTADO_REALIZADA, '2026-09-25 18:10:00', [
+        $this->conformidad($this->reserva('juan', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 15, '18:10'), [
             $this->titular('juan'),
             $this->acompanante('41000111', 'Laura', 'Pérez', '1992-07-20'),
         ]), 5, 'Paisajes increíbles y el guía estuvo atento todo el recorrido.');
-        $this->conformidad($this->reserva('ana', $paquete, Reserva::ESTADO_REALIZADA, '2026-09-28 10:45:00', [
+        $this->conformidad($this->reserva('ana', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 12, '10:45'), [
             $this->titular('ana'),
         ]), 4, 'Muy linda experiencia, aunque el último tramo es exigente.');
-        $this->conformidad($this->reserva('lucas', $paquete, Reserva::ESTADO_REALIZADA, '2026-10-01 21:20:00', [
+        $this->conformidad($this->reserva('lucas', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 9, '21:20'), [
             $this->titular('lucas'),
         ]), 5, 'La mejor caminata que hice en el sur.');
 
-        $salida = $this->salida('frey', '2026-10-17', '08:00:00', 10, 110, 'elena', ['nicolas'], ['bolsa']);
+        $inicio = $this->dia(-43);
+        $salida = $this->salida('frey', $inicio, '08:00:00', 10, 110, 'elena', ['nicolas'], ['bolsa']);
         $paquete = $this->paquete($salida, 'Frey con noche en refugio', ['seguro'], 'frey');
         $this->finalizar($salida);
 
         // Queda sin conformidad para registrarla con el CU 20
-        $this->reserva('juan', $paquete, Reserva::ESTADO_REALIZADA, '2026-10-02 12:30:00', [$this->titular('juan')]);
-        $this->conformidad($this->reserva('sofia', $paquete, Reserva::ESTADO_REALIZADA, '2026-10-03 09:15:00', [
+        $this->reserva('juan', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 15, '12:30'), [$this->titular('juan')]);
+        $this->conformidad($this->reserva('sofia', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 14, '09:15'), [
             $this->titular('sofia'),
             $this->acompanante('42000222', 'Bruno', 'Herrera', '1991-04-11'),
         ]), 3, 'El refugio estaba lleno y la cena se demoró bastante.');
-        $this->conformidad($this->reserva('martin', $paquete, Reserva::ESTADO_REALIZADA, '2026-10-05 16:00:00', [
+        $this->conformidad($this->reserva('martin', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 12, '16:00'), [
             $this->titular('martin'),
         ]), 4, 'Buena organización y grupo muy agradable.');
 
-        $salida = $this->salida('lanin', '2026-10-30', '06:30:00', 8, 260, 'tomas', ['julieta'], ['crampones', 'casco']);
+        $inicio = $this->dia(-33);
+        $salida = $this->salida('lanin', $inicio, '06:30:00', 8, 260, 'tomas', ['julieta'], ['crampones', 'casco']);
         $paquete = $this->paquete($salida, 'Lanín con base en refugio', ['seguro'], 'lanin');
         $this->finalizar($salida);
 
-        $certificado = ['estado' => CertificadoMedico::ESTADO_VALIDO, 'emision' => '2026-10-12'];
-        $this->conformidad($this->reserva('valentina', $paquete, Reserva::ESTADO_REALIZADA, '2026-10-12 19:40:00', [
+        // Emitido 18 días antes de la salida: la vigencia (30 días) cubre los 3 días de la excursión
+        $certificado = ['estado' => CertificadoMedico::ESTADO_VALIDO, 'emision' => $this->diasAntesDe($inicio, 18, '00:00')];
+        $this->conformidad($this->reserva('valentina', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 18, '19:40'), [
             $this->titular('valentina', $certificado),
             $this->acompanante('43000333', 'Ignacio', 'Ríos', '1993-12-02', $certificado),
         ]), 4, 'Hicimos cumbre con buen clima. Muy recomendable.');
-        $this->conformidad($this->reserva('diego', $paquete, Reserva::ESTADO_REALIZADA, '2026-10-14 08:25:00', [
+        $this->conformidad($this->reserva('diego', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 16, '08:25'), [
             $this->titular('diego', $certificado),
         ]), 5, 'Guías muy profesionales en todo momento.');
     }
 
-    // ---------- Salidas de fines de noviembre y diciembre ----------
+    // ---------- Salidas próximas (entre 6 y 41 días adelante) ----------
 
     private function crearSalidasProximas(): void
     {
         // Cancelada antes de salir (CU 11): su reserva quedó cancelada con el motivo
-        $salida = $this->salida('uquia', '2026-11-14', '09:00:00', 15, 55, 'rocio', [], []);
+        $salida = $this->salida('uquia', $this->dia(6), '09:00:00', 15, 55, 'rocio', [], []);
         $paquete = $this->paquete($salida, 'Señoritas clásico', ['almuerzo']);
         $motivo = 'Alerta meteorológica por viento Zonda en la zona.';
-        $this->reserva('lucas', $paquete, Reserva::ESTADO_CANCELADA, '2026-11-02 11:05:00', [$this->titular('lucas')], motivo: $motivo);
+        $this->reserva('lucas', $paquete, Reserva::ESTADO_CANCELADA, $this->haceDias(6, '11:05'), [$this->titular('lucas')], motivo: $motivo);
         $salida->cancelar($motivo);
 
-        $salida = $this->salida('tres', '2026-11-21', '07:30:00', 12, 95, 'pedro', ['nicolas'], ['bastones']);
+        // Sin certificado y a más de 7 días: se puede modificar con el CU 10 (notifica a sus clientes)
+        $salida = $this->salida('tres', $this->dia(13), '07:30:00', 12, 95, 'pedro', ['nicolas'], ['bastones']);
         $esencial = $this->paquete($salida, 'Tres esencial', ['almuerzo']);
         $traslado = $this->paquete($salida, 'Tres con traslado', ['almuerzo', 'traslado']);
-        $this->reserva('juan', $traslado, Reserva::ESTADO_CONFIRMADA, '2026-11-03 20:15:00', [
+        $this->reserva('juan', $traslado, Reserva::ESTADO_CONFIRMADA, $this->haceDias(5, '20:15'), [
             $this->titular('juan'),
             $this->acompanante('41000111', 'Laura', 'Pérez', '1992-07-20'),
             $this->acompanante('58000444', 'Tomás', 'Pérez', '2012-03-14'),
         ], alquiler: ['bastones' => 2]);
-        $this->reserva('ana', $esencial, Reserva::ESTADO_CONFIRMADA, '2026-11-04 13:50:00', [
+        $this->reserva('ana', $esencial, Reserva::ESTADO_CONFIRMADA, $this->haceDias(4, '13:50'), [
             $this->titular('ana'),
             $this->acompanante('44000555', 'Pablo', 'Fernández', '1983-10-08'),
         ], moneda: 'ARS');
-        $this->reserva('diego', $esencial, Reserva::ESTADO_CONFIRMADA, '2026-11-05 17:30:00', [$this->titular('diego')]);
+        $this->reserva('diego', $esencial, Reserva::ESTADO_CONFIRMADA, $this->haceDias(3, '17:30'), [$this->titular('diego')]);
 
-        $salida = $this->salida('esmeralda', '2026-11-24', '09:30:00', 15, 60, 'pedro', [], []);
+        $salida = $this->salida('esmeralda', $this->dia(16), '09:30:00', 15, 60, 'pedro', [], []);
         $paquete = $this->paquete($salida, 'Esmeralda con traslado', ['traslado']);
-        $this->reserva('juan', $paquete, Reserva::ESTADO_CANCELADA, '2026-11-01 15:00:00', [$this->titular('juan')],
+        $this->reserva('juan', $paquete, Reserva::ESTADO_CANCELADA, $this->haceDias(7, '15:00'), [$this->titular('juan')],
             motivo: 'No puedo viajar en esa fecha.');
-        $this->reserva('camila', $paquete, Reserva::ESTADO_CONFIRMADA, '2026-11-06 10:20:00', [
+        $this->reserva('camila', $paquete, Reserva::ESTADO_CONFIRMADA, $this->haceDias(2, '10:20'), [
             $this->titular('camila'),
             $this->acompanante('45000666', 'Federico', 'Sosa', '1998-05-19'),
         ]);
 
         // Sin lugares: alternativo 5.1 del CU 14
-        $salida = $this->salida('uquia', '2026-11-26', '09:00:00', 4, 55, 'elena', [], []);
+        $salida = $this->salida('uquia', $this->dia(18), '09:00:00', 4, 55, 'elena', [], []);
         $paquete = $this->paquete($salida, 'Señoritas con almuerzo', ['almuerzo']);
-        $this->reserva('martin', $paquete, Reserva::ESTADO_CONFIRMADA, '2026-11-02 18:45:00', [
+        $this->reserva('martin', $paquete, Reserva::ESTADO_CONFIRMADA, $this->haceDias(6, '18:45'), [
             $this->titular('martin'),
             $this->acompanante('46000777', 'Paula', 'Acosta', '1983-02-14'),
             $this->acompanante('46000778', 'Hernán', 'Acosta', '1979-11-03'),
             $this->acompanante('46000779', 'Carla', 'Acosta', '1986-08-27'),
         ]);
 
-        $salida = $this->salida('lanin', '2026-11-27', '06:30:00', 8, 270, 'tomas', ['julieta'], ['crampones', 'casco']);
+        // A 19 días: hay margen para cargar (24 hs antes) y verificar (12 hs antes) los certificados
+        $salida = $this->salida('lanin', $this->dia(19), '06:30:00', 8, 270, 'tomas', ['julieta'], ['crampones', 'casco']);
         $paquete = $this->paquete($salida, 'Lanín cumbre', ['seguro'], 'lanin');
         // Juan carga su certificado con el CU 17 y el de Laura se verifica con el CU 19
-        $this->reserva('juan', $paquete, Reserva::ESTADO_PENDIENTE, '2026-11-06 21:00:00', [
+        $this->reserva('juan', $paquete, Reserva::ESTADO_PENDIENTE, $this->haceDias(2, '21:00'), [
             $this->titular('juan', []),
             $this->acompanante('41000111', 'Laura', 'Pérez', '1992-07-20', ['estado' => CertificadoMedico::ESTADO_PENDIENTE_DE_VERIFICACION]),
         ]);
-        $this->reserva('martin', $paquete, Reserva::ESTADO_CONFIRMADA, '2026-11-03 09:10:00', [
-            $this->titular('martin', ['estado' => CertificadoMedico::ESTADO_VALIDO, 'emision' => '2026-11-05']),
+        // Emitido hace 3 días: la vigencia (30 días) cubre la salida completa
+        $this->reserva('martin', $paquete, Reserva::ESTADO_CONFIRMADA, $this->haceDias(5, '09:10'), [
+            $this->titular('martin', ['estado' => CertificadoMedico::ESTADO_VALIDO, 'emision' => $this->haceDias(3, '00:00')]),
         ]);
-        $this->reserva('lucas', $paquete, Reserva::ESTADO_PENDIENTE, '2026-11-05 14:35:00', [
+        $this->reserva('lucas', $paquete, Reserva::ESTADO_PENDIENTE, $this->haceDias(3, '14:35'), [
             $this->titular('lucas', ['estado' => CertificadoMedico::ESTADO_INVALIDO, 'motivo' => 'El archivo no permite leer la firma del médico.']),
         ]);
 
         // Reserva con seña: el saldo se abona con el CU 22 dentro de las 24 horas (RF-17)
-        $salida = $this->salida('frey', '2026-11-28', '08:00:00', 10, 115, 'pedro', ['nicolas'], ['bolsa']);
+        $salida = $this->salida('frey', $this->dia(20), '08:00:00', 10, 115, 'pedro', ['nicolas'], ['bolsa']);
         $paquete = $this->paquete($salida, 'Frey con refugio', ['seguro'], 'frey');
         $this->reserva('juan', $paquete, Reserva::ESTADO_PENDIENTE, now()->toDateTimeString(), [
             $this->titular('juan'),
             $this->acompanante('41000111', 'Laura', 'Pérez', '1992-07-20'),
         ], tipoPago: Pago::TIPO_SENA);
-        $this->reserva('sofia', $paquete, Reserva::ESTADO_CONFIRMADA, '2026-11-04 19:05:00', [
+        $this->reserva('sofia', $paquete, Reserva::ESTADO_CONFIRMADA, $this->haceDias(4, '19:05'), [
             $this->titular('sofia'),
             $this->acompanante('42000222', 'Bruno', 'Herrera', '1991-04-11'),
         ]);
 
-        $salida = $this->salida('tronador', '2026-12-04', '07:00:00', 8, 290, 'elena', ['julieta'], ['crampones', 'casco']);
+        // Con certificado y a más de 20 días: se puede modificar con el CU 10 (notifica a sus clientes)
+        $salida = $this->salida('tronador', $this->dia(26), '07:00:00', 8, 290, 'elena', ['julieta'], ['crampones', 'casco']);
         $paquete = $this->paquete($salida, 'Tronador con refugio', ['seguro'], 'meiling');
         $pendiente = ['estado' => CertificadoMedico::ESTADO_PENDIENTE_DE_VERIFICACION];
-        $this->reserva('valentina', $paquete, Reserva::ESTADO_PENDIENTE, '2026-11-07 12:00:00', [$this->titular('valentina', $pendiente)]);
-        $this->reserva('diego', $paquete, Reserva::ESTADO_PENDIENTE, '2026-11-07 22:40:00', [$this->titular('diego', $pendiente)]);
+        $this->reserva('valentina', $paquete, Reserva::ESTADO_PENDIENTE, $this->haceDias(1, '12:00'), [$this->titular('valentina', $pendiente)]);
+        $this->reserva('diego', $paquete, Reserva::ESTADO_PENDIENTE, $this->haceDias(1, '22:40'), [$this->titular('diego', $pendiente)]);
 
         // Un paquete cancelado (CU 6): la reserva muestra el aviso de cancelación
-        $salida = $this->salida('esmeralda', '2026-12-05', '09:30:00', 15, 60, 'rocio', [], []);
+        $salida = $this->salida('esmeralda', $this->dia(27), '09:30:00', 15, 60, 'rocio', [], []);
         $this->paquete($salida, 'Esmeralda esencial', ['almuerzo']);
         $paquete = $this->paquete($salida, 'Esmeralda con fotos', ['fotos']);
-        $this->reserva('ana', $paquete, Reserva::ESTADO_CANCELADA, '2026-11-05 11:30:00', [$this->titular('ana')],
+        $this->reserva('ana', $paquete, Reserva::ESTADO_CANCELADA, $this->haceDias(3, '11:30'), [$this->titular('ana')],
             motivo: 'Cancelación del paquete: el servicio de fotografía no está disponible en esa fecha.');
         $paquete->update(['estado' => Paquete::ESTADO_CANCELADO]);
 
-        // Sin reservas: se puede modificar o cancelar sin afectar a nadie
-        $salida = $this->salida('aconcagua', '2026-12-12', '06:00:00', 6, 620, 'rocio', ['nicolas'], ['bolsa', 'mochila']);
+        // Sin reservas: se puede modificar o cancelar sin afectar a nadie (con certificado, a más de 20 días)
+        $salida = $this->salida('aconcagua', $this->dia(34), '06:00:00', 6, 620, 'rocio', ['nicolas'], ['bolsa', 'mochila']);
         $this->paquete($salida, 'Plaza de Mulas con base', ['seguro', 'traslado'], 'mulas');
         $this->paquete($salida, 'Plaza de Mulas sin alojamiento', ['seguro']);
 
         // Sin paquetes: lista para registrar uno con el CU 5
-        $this->salida('frey', '2026-12-19', '08:00:00', 10, 120, 'pedro', [], ['bolsa']);
+        $this->salida('frey', $this->dia(41), '08:00:00', 10, 120, 'pedro', [], ['bolsa']);
     }
 
     // ---------- Ayudas ----------
+
+    /** Fecha a tantos días de hoy (negativo: en el pasado), como 'Y-m-d'. */
+    private function dia(int $dias): string
+    {
+        return $this->hoy->copy()->addDays($dias)->toDateString();
+    }
+
+    /** Fecha y hora de hace tantos días (registro de reservas de las salidas próximas). */
+    private function haceDias(int $dias, string $hora): string
+    {
+        return $this->hoy->copy()->subDays($dias)->setTimeFromTimeString($hora)->toDateTimeString();
+    }
+
+    /** Fecha y hora tantos días antes de una fecha 'Y-m-d' (registro de reservas de las salidas finalizadas). */
+    private function diasAntesDe(string $fecha, int $dias, string $hora): string
+    {
+        return Carbon::parse($fecha)->subDays($dias)->setTimeFromTimeString($hora)->toDateTimeString();
+    }
 
     /** La fecha de fin sale de la duración de la excursión y el cupo se ajusta al stock (CU 8, RN-07). */
     private function salida(string $excursion, string $inicio, string $hora, int $cupo, float $precioBase, string $guia, array $asistentes, array $equipos): SalidaProgramada
