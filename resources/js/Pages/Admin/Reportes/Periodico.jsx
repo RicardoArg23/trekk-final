@@ -158,7 +158,7 @@ export default function Periodico({ reporte = null, error = null }) {
                                                         {c.comentarios.map((comentario, i) => (
                                                             <li key={i}>
                                                                 “{comentario.comentario}”{' '}
-                                                                <span className="text-xs text-gray-400">— {comentario.cliente}</span>
+                                                                <span className="text-xs text-gray-500">— {comentario.cliente}</span>
                                                             </li>
                                                         ))}
                                                     </ul>

@@ -20,6 +20,7 @@ createInertiaApp({
         root.render(<App {...props} />);
     },
     progress: {
-        color: '#4B5563',
+        // Barra de carga con el color primario del tema activo (claro u oscuro)
+        color: 'rgb(var(--color-trekk-primario))',
     },
 });

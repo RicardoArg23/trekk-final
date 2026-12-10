@@ -1,5 +1,6 @@
 import FormularioIngreso from '@/Components/Trekk/FormularioIngreso';
 import { IconoCalendario, IconoFlecha, IconoTarjeta, IconoUsuario } from '@/Components/Trekk/Iconos';
+import BotonTema from '@/Components/Trekk/BotonTema';
 import Logo from '@/Components/Trekk/Logo';
 import { Head, Link } from '@inertiajs/react';
 
@@ -48,6 +49,7 @@ export default function Welcome({ auth }) {
                             <Logo />
                         </Link>
                         <nav className="flex items-center gap-2 text-sm">
+                            <BotonTema className="h-10 w-10" />
                             {usuario ? (
                                 <Link href={route('dashboard')} className={estiloBotonSecundario}>
                                     Ir a mi cuenta

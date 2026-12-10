@@ -1,4 +1,5 @@
 import Dropdown from '@/Components/Dropdown';
+import BotonTema from '@/Components/Trekk/BotonTema';
 import Logo from '@/Components/Trekk/Logo';
 import { Link, usePage } from '@inertiajs/react';
 
@@ -61,6 +62,7 @@ export default function AuthenticatedLayout({ header, children }) {
                     </div>
 
                     <div className="ms-auto flex items-center gap-2">
+                        <BotonTema />
                         {esAdministrativo ? (
                             // El cliente cambia su contraseña desde «Mis datos» (CU 13)
                             <Dropdown>

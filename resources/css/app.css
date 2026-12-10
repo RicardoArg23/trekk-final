@@ -3,11 +3,22 @@
 @tailwind utilities;
 
 @layer base {
-    /* Tema oscuro: calendarios, barras de scroll y autocompletado del navegador */
-    html {
-        color-scheme: dark;
+    /* Los colores de cada tema (claro / oscuro) están en tailwind.config.js */
+
+    /* Cambio de tema suave (BotonTema.jsx): fundido con View Transitions donde existe... */
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+        animation-duration: 350ms;
+        animation-timing-function: ease-in-out;
     }
 
+    /* ...y, si no, interpolación de colores solo mientras dura el cambio (no afecta los hover) */
+    html.cambiando-tema *,
+    html.cambiando-tema *::before,
+    html.cambiando-tema *::after {
+        transition: background-color 350ms ease-in-out, border-color 350ms ease-in-out,
+            color 350ms ease-in-out, fill 350ms ease-in-out, stroke 350ms ease-in-out !important;
+    }
     body {
         @apply bg-trekk-fondo text-trekk-texto;
     }

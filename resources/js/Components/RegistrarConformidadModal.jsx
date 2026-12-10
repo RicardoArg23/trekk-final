@@ -44,7 +44,7 @@ export default function RegistrarConformidadModal({ reserva, onCerrar }) {
                                 onMouseLeave={() => setHover(0)}
                                 className="text-4xl transition-transform hover:scale-110 focus:outline-none"
                             >
-                                <span className={estrella <= (hover || valoracion) ? 'text-trekk-acento' : 'text-gray-300'}>
+                                <span className={estrella <= (hover || valoracion) ? 'text-trekk-acento' : 'text-gray-400'}>
                                     ★
                                 </span>
                             </button>

@@ -1,3 +1,4 @@
+import BotonTema from '@/Components/Trekk/BotonTema';
 import Logo from '@/Components/Trekk/Logo';
 import { Link } from '@inertiajs/react';
 
@@ -11,6 +12,8 @@ export default function GuestLayout({ children, titulo = null, subtitulo = null 
                 className="absolute inset-x-0 top-0 -z-10 h-80 w-full object-cover"
             />
             <div className="absolute inset-x-0 top-0 -z-10 h-80 bg-gradient-to-t from-trekk-fondo via-trekk-fondo/60 to-trekk-fondo/10" />
+
+            <BotonTema className="absolute right-4 top-4" />
 
             <Link href="/" className="rounded-lg">
                 <Logo tamano="lg" />
