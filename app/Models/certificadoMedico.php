@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Carbon\CarbonInterface;
 use DateTime;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Validator;
@@ -41,6 +42,74 @@ class CertificadoMedico extends Model
 
     // CU 17 - RN-01: formatos permitidos para cargar el certificado médico
     public const FORMATOS_PERMITIDOS = ['pdf', 'png', 'jpg', 'jpeg'];
+
+    // ========== CU 18 - LISTAR CERTIFICADOS PENDIENTES ==========
+
+    /**
+     * CU 18: certificados "Pendiente de verificación" de reservas que todavía admiten la
+     * verificación (CU 19 - precondición). Ordenados por el inicio de la salida, de la más
+     * próxima a la más lejana, para priorizar las que salen antes.
+     */
+    public static function listarPendientes(): EloquentCollection
+    {
+        return self::with('participante.reserva.paquete.salidaProgramada.excursion')
+            ->where('estado', self::ESTADO_PENDIENTE_DE_VERIFICACION)
+            ->get()
+            ->filter(fn (self $certificado) => $certificado->participante->reserva?->admiteVerificacionDeCertificados())
+            ->sortBy([
+                fn (self $a, self $b) => $a->inicioDeLaSalida() <=> $b->inicioDeLaSalida(),
+                fn (self $a, self $b) => $a->participante->reserva_id <=> $b->participante->reserva_id,
+                fn (self $a, self $b) => $a->participante->apellido <=> $b->participante->apellido,
+            ])
+            ->values();
+    }
+
+    /**
+     * CU 18: filtros del Administrativo, combinables: excursión, salida y rango de fechas
+     * de inicio de la salida (desde / hasta, inclusive).
+     */
+    public static function filtrar(EloquentCollection $certificados, array $filtros): EloquentCollection
+    {
+        return $certificados->filter(function (self $certificado) use ($filtros) {
+            $salida = $certificado->salidaProgramada();
+            $inicio = $salida->fecha_inicio->toDateString();
+
+            return (empty($filtros['excursion']) || (int) $salida->excursion_id === (int) $filtros['excursion'])
+                && (empty($filtros['salida']) || (int) $salida->id === (int) $filtros['salida'])
+                && (empty($filtros['desde']) || $inicio >= $filtros['desde'])
+                && (empty($filtros['hasta']) || $inicio <= $filtros['hasta']);
+        })->values();
+    }
+
+    public function salidaProgramada(): SalidaProgramada
+    {
+        return $this->participante->reserva->getSalidaProgramada();
+    }
+
+    /** Fecha y hora de inicio de la salida, 'Y-m-d H:i' (sirve para ordenar). */
+    public function inicioDeLaSalida(): string
+    {
+        $salida = $this->salidaProgramada();
+
+        return $salida->fecha_inicio->toDateString() . ' ' . $salida->hora_de_salida->format('H:i');
+    }
+
+    /** CU 18: fila del listado. */
+    public function datosParaListado(): array
+    {
+        $salida = $this->salidaProgramada();
+
+        return [
+            'id' => $this->id,
+            'participante' => $this->participante->only(['nombre', 'apellido', 'dni', 'reserva_id']),
+            'salida' => [
+                'id' => $salida->id,
+                'excursion' => $salida->excursion->nombre,
+                'fecha_inicio' => $salida->fecha_inicio->toDateString(),
+                'hora_de_salida' => $salida->hora_de_salida->format('H:i'),
+            ],
+        ];
+    }
 
     /**
      * CU 17 - paso 3. Valida el archivo adjunto y lo devuelve.

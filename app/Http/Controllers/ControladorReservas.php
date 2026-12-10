@@ -911,20 +911,42 @@ class ControladorReservas extends Controller
             . ($confirmada ? ' y quedó confirmada.' : '.');
     }
 
-        // ========== CU 18 - LISTAR CERTIFICADOS PENDIENTES ==========
-    public function listarCertificadosPendientes()
+    // ========== CU 18 - LISTAR CERTIFICADOS PENDIENTES ==========
+
+    /**
+     * CU 18 - Listar certificados pendientes de verificación (Administrativo).
+     * Filtros combinables por excursión, salida y fecha de inicio de la salida; viajan en la
+     * URL, así se conservan al recargar el listado después de verificar (CU 19).
+     * Los desplegables ofrecen solo las excursiones y salidas que tienen certificados pendientes.
+     */
+    public function listarCertificadosPendientes(Request $request)
     {
-        $certificados = CertificadoMedico::with(['participante.reserva'])
-            ->where('estado', 'PENDIENTE_DE_VERIFICACION') 
-            ->get()
-            ->filter(function ($certificado) {
-                $reserva = $certificado->participante->reserva;
-                return $reserva && $reserva->admiteVerificacionDeCertificados();
-            })
-            ->values(); 
+        $filtros = $request->validate([
+            'excursion' => ['nullable', 'integer'],
+            'salida' => ['nullable', 'integer'],
+            'desde' => ['nullable', 'date_format:Y-m-d'],
+            'hasta' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:desde'],
+        ], [
+            'date_format' => 'La fecha no es válida.',
+            'hasta.after_or_equal' => 'La fecha "hasta" no puede ser anterior a la fecha "desde".',
+        ]);
+
+        $pendientes = CertificadoMedico::listarPendientes();
+        $salidas = $pendientes->map->salidaProgramada()->unique('id')->values();
 
         return Inertia::render('Certificados/Listar', [
-            'certificados' => $certificados,
+            'certificados' => CertificadoMedico::filtrar($pendientes, $filtros)->map->datosParaListado(),
+            'filtros' => $filtros,
+            'excursiones' => $salidas->map(fn (SalidaProgramada $salida) => $salida->excursion->only(['id', 'nombre']))
+                ->unique('id')->sortBy('nombre')->values(),
+            'salidas' => $salidas->map(fn (SalidaProgramada $salida) => [
+                'id' => $salida->id,
+                'excursion_id' => $salida->excursion_id,
+                'excursion' => $salida->excursion->nombre,
+                'fecha_inicio' => $salida->fecha_inicio->toDateString(),
+            ]),
+            // Para los accesos rápidos "Salen mañana" y "Próximos 7 días"
+            'hoy' => today()->toDateString(),
         ]);
     }
         // ========== CU 20 - REGISTRAR CONFORMIDAD ==========

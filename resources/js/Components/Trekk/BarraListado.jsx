@@ -54,9 +54,10 @@ const campo =
 
 /**
  * Campos de búsqueda y orden. `children` permite sumar controles propios del listado
- * (por ejemplo, el check para mostrar los inactivos).
+ * (por ejemplo, el check para mostrar los inactivos). `anchoBusqueda` permite ensanchar el campo
+ * de búsqueda cuando el texto de ayuda es largo.
  */
-export default function BarraListado({ listado, placeholder = 'Buscar…', children }) {
+export default function BarraListado({ listado, placeholder = 'Buscar…', anchoBusqueda = 'sm:w-72', children }) {
     const { busqueda, setBusqueda, orden, setOrden, columnas } = listado;
 
     return (
@@ -67,7 +68,8 @@ export default function BarraListado({ listado, placeholder = 'Buscar…', child
                 placeholder={placeholder}
                 value={busqueda}
                 onChange={(e) => setBusqueda(e.target.value)}
-                className={campo + ' w-full sm:w-72'}
+                title={placeholder}
+                className={campo + ' w-full ' + anchoBusqueda}
             />
             <div className="flex items-center gap-2">
                 <label htmlFor="ordenar-por" className="whitespace-nowrap text-gray-600">
