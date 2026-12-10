@@ -4,37 +4,49 @@ import SecondaryButton from '@/Components/SecondaryButton';
 import { useEffect, useState } from 'react';
 
 // CU 21 - Listar participantes (vista del Administrativo).
-// Nómina de las reservas "Confirmada" de una Salida Programada.
+// Nómina de una Salida Programada: reservas "Confirmada", o "Realizada" si la salida ya finalizó.
 // Se abre desde el CU 9 - Listar Salidas Programadas, por ejemplo:
 //   <ParticipantesSalidaModal salida={{ id, excursion, fecha_inicio }} onCerrar={() => ...} />
 export default function ParticipantesSalidaModal({ salida, onCerrar }) {
-    const [participantes, setParticipantes] = useState(null);
+    const [nomina, setNomina] = useState(null);
     const [error, setError] = useState('');
+    const participantes = nomina?.participantes;
+    const finalizada = nomina?.estado_salida === 'FINALIZADA';
 
     useEffect(() => {
         window.axios
             .get(route('salidas.participantes', salida.id))
-            .then((respuesta) => setParticipantes(respuesta.data.participantes))
+            .then((respuesta) => setNomina(respuesta.data))
             .catch(() => setError('No se pudieron consultar los participantes.'));
     }, [salida.id]);
 
     return (
         <Modal show onClose={onCerrar}>
             <div className="flex flex-col gap-4 p-6">
-                <div>
+                <div className="flex flex-col gap-2">
                     <h2 className="font-display text-lg font-semibold text-trekk-texto">Participantes de la salida</h2>
                     <p className="text-sm text-gray-500">
-                        {salida.excursion} · {salida.fecha_inicio} · reservas confirmadas
+                        {salida.excursion} · {salida.fecha_inicio}
                     </p>
+                    {/* De qué estado son las reservas listadas */}
+                    {nomina && (
+                        <p className="flex flex-wrap items-center gap-2 text-sm text-gray-700">
+                            <span>Reservas listadas:</span>
+                            <EstadoBadge valor={nomina.estado_reservas} />
+                            <span className="text-gray-500">{nomina.descripcion}</span>
+                        </p>
+                    )}
                 </div>
 
                 {error && <p className="text-sm text-red-600">{error}</p>}
-                {!error && !participantes && <p className="text-sm text-gray-500">Cargando participantes…</p>}
+                {!error && !nomina && <p className="text-sm text-gray-500">Cargando participantes…</p>}
 
                 {participantes?.length === 0 && (
                     // 3.3 - No hay participantes aún
                     <p className="rounded-xl border border-dashed border-gray-300 p-6 text-center text-gray-500">
-                        No hay participantes asociados a la Salida Programada aún.
+                        {finalizada
+                            ? 'La salida finalizó sin reservas realizadas.'
+                            : 'No hay participantes asociados a la Salida Programada aún.'}
                     </p>
                 )}
 

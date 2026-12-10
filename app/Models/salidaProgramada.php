@@ -351,6 +351,23 @@ class SalidaProgramada extends Model
         return $this->estado === self::ESTADO_PROGRAMADA;
     }
 
+    /**
+     * CU 21 (Administrativo): estado de las reservas cuya nómina se lista. En una salida
+     * finalizada, las "Realizada" (las que efectivamente fueron); si no, las "Confirmada".
+     */
+    public function estadoDeReservasDeLaNomina(): string
+    {
+        return $this->estado === self::ESTADO_FINALIZADA ? Reserva::ESTADO_REALIZADA : Reserva::ESTADO_CONFIRMADA;
+    }
+
+    /** CU 21: aclaración de qué reservas incluye la nómina (pantalla y PDF). */
+    public function descripcionDeLaNomina(): string
+    {
+        return $this->estado === self::ESTADO_FINALIZADA
+            ? 'Salida finalizada: participantes de las reservas Realizadas.'
+            : 'Participantes de las reservas Confirmadas.';
+    }
+
     /** CU 5 - paso 2. Datos que el paquete toma de la salida (RN-02 y RN-07). */
     public function getDatosParaPaquete(): array
     {

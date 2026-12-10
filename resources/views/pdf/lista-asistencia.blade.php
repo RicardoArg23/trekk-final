@@ -26,9 +26,14 @@
         · Regreso: {{ $salida->fecha_fin->format('d/m/Y') }}
         · Participantes: {{ $participantes->count() }}
     </p>
+    <p class="detalle">{{ $salida->descripcionDeLaNomina() }}</p>
 
     @if ($participantes->isEmpty())
-        <p class="vacio">No hay participantes asociados a la Salida Programada aún.</p>
+        <p class="vacio">
+            {{ $salida->estado === \App\Models\SalidaProgramada::ESTADO_FINALIZADA
+                ? 'La salida finalizó sin reservas realizadas.'
+                : 'No hay participantes asociados a la Salida Programada aún.' }}
+        </p>
     @else
         <table>
             <thead>

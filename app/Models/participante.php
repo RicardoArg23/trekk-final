@@ -70,16 +70,17 @@ class Participante extends Model
     }
 
     /**
-     * CU 21 - flujo alternativo 3.2. Nómina de participantes de las reservas
-     * "Confirmada" de una Salida Programada (vista del Administrativo).
+     * CU 21 - flujo alternativo 3.2. Nómina de participantes de una Salida Programada
+     * (vista del Administrativo): de las reservas "Confirmada", o de las "Realizada" si la
+     * salida ya finalizó (SalidaProgramada::estadoDeReservasDeLaNomina()).
      */
-    public static function listarConfirmadosDeSalida(int $idSalidaProgramada): Collection
+    public static function listarDeSalida(SalidaProgramada $salida): Collection
     {
         return self::query()
             ->whereHas('reserva', fn ($reserva) => $reserva
-                ->where('estado', Reserva::ESTADO_CONFIRMADA)
+                ->where('estado', $salida->estadoDeReservasDeLaNomina())
                 ->whereHas('paquete', fn ($paquete) => $paquete
-                    ->where('salida_programada_id', $idSalidaProgramada)))
+                    ->where('salida_programada_id', $salida->id)))
             ->with('certificadoMedico')
             ->orderBy('apellido')
             ->orderBy('nombre')

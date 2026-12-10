@@ -154,7 +154,77 @@ class ListarParticipantesTest extends TestCase
             ->getJson(route('salidas.participantes', $this->salida))
             ->assertOk()
             ->assertJsonCount(2, 'participantes')
-            ->assertJsonPath('participantes.0.reserva_id', $confirmada->id);
+            ->assertJsonPath('participantes.0.reserva_id', $confirmada->id)
+            ->assertJsonPath('estado_salida', SalidaProgramada::ESTADO_PROGRAMADA)
+            ->assertJsonPath('estado_reservas', Reserva::ESTADO_CONFIRMADA)
+            ->assertJsonPath('descripcion', 'Participantes de las reservas Confirmadas.');
+    }
+
+    // ---------- Salida finalizada: reservas Realizadas ----------
+
+    /** Salida ya finalizada con una reserva realizada (2 participantes) y una cancelada. */
+    private function salidaFinalizada(): array
+    {
+        $this->salida->update([
+            'fecha_inicio' => now()->subDays(12)->toDateString(),
+            'fecha_fin' => now()->subDays(10)->toDateString(),
+            'estado' => SalidaProgramada::ESTADO_FINALIZADA,
+        ]);
+        $realizada = $this->reserva(Cliente::factory()->create(), Reserva::ESTADO_REALIZADA);
+        $cancelada = $this->reserva(Cliente::factory()->create(), Reserva::ESTADO_CANCELADA);
+        $this->participante($realizada, '30111222', Participante::REQUISITO_CUMPLIDO);
+        $this->participante($realizada, '30111333');
+        $this->participante($cancelada, '30111444');
+
+        return [$realizada, $cancelada];
+    }
+
+    public function test_en_una_salida_finalizada_ve_los_participantes_de_las_reservas_realizadas(): void
+    {
+        [$realizada] = $this->salidaFinalizada();
+
+        $this->actingAs($this->administrativo())
+            ->getJson(route('salidas.participantes', $this->salida))
+            ->assertOk()
+            ->assertJsonCount(2, 'participantes')
+            ->assertJsonPath('participantes.0.reserva_id', $realizada->id)
+            ->assertJsonPath('participantes.0.dni', '30111222')
+            ->assertJsonPath('participantes.1.dni', '30111333')
+            ->assertJsonPath('estado_salida', SalidaProgramada::ESTADO_FINALIZADA)
+            ->assertJsonPath('estado_reservas', Reserva::ESTADO_REALIZADA)
+            ->assertJsonPath('descripcion', 'Salida finalizada: participantes de las reservas Realizadas.');
+    }
+
+    public function test_en_una_salida_programada_no_aparecen_las_reservas_realizadas(): void
+    {
+        // Una reserva "Realizada" en una salida que sigue programada no corresponde a la nómina actual
+        $this->participante($this->reserva(Cliente::factory()->create(), Reserva::ESTADO_REALIZADA), '30111222');
+
+        $this->actingAs($this->administrativo())
+            ->getJson(route('salidas.participantes', $this->salida))
+            ->assertJsonCount(0, 'participantes');
+    }
+
+    public function test_en_una_salida_finalizada_no_aparecen_las_reservas_confirmadas(): void
+    {
+        $this->salidaFinalizada();
+        $this->participante($this->reserva(Cliente::factory()->create(), Reserva::ESTADO_CONFIRMADA), '30111555');
+
+        $this->actingAs($this->administrativo())
+            ->getJson(route('salidas.participantes', $this->salida))
+            ->assertJsonCount(2, 'participantes')
+            ->assertJsonMissingPath('participantes.2');
+    }
+
+    public function test_salida_finalizada_sin_reservas_realizadas_devuelve_el_listado_vacio(): void
+    {
+        $this->salida->update(['estado' => SalidaProgramada::ESTADO_FINALIZADA]);
+
+        $this->actingAs($this->administrativo())
+            ->getJson(route('salidas.participantes', $this->salida))
+            ->assertOk()
+            ->assertJsonCount(0, 'participantes')
+            ->assertJsonPath('estado_reservas', Reserva::ESTADO_REALIZADA);
     }
 
     public function test_3_3_salida_sin_participantes_devuelve_el_listado_vacio(): void
@@ -194,8 +264,9 @@ class ListarParticipantesTest extends TestCase
 
         $this->view('pdf.lista-asistencia', [
             'salida' => $this->salida->load('excursion'),
-            'participantes' => Participante::listarConfirmadosDeSalida($this->salida->id),
+            'participantes' => Participante::listarDeSalida($this->salida),
         ])
+            ->assertSee('Participantes de las reservas Confirmadas.')
             ->assertSee($this->salida->excursion->nombre)
             ->assertSee($this->salida->fecha_inicio->format('d/m/Y'))
             ->assertSee('Apellido 30111222')
@@ -203,6 +274,34 @@ class ListarParticipantesTest extends TestCase
             ->assertSee('R-'.str_pad($confirmada->id, 4, '0', STR_PAD_LEFT))
             ->assertSee('Cumplido')
             ->assertSee('Presente');
+    }
+
+    public function test_se_descarga_el_pdf_de_una_salida_finalizada(): void
+    {
+        $this->salidaFinalizada();
+
+        $respuesta = $this->actingAs($this->administrativo())
+            ->get(route('salidas.participantes.pdf', $this->salida))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+
+        $this->assertStringStartsWith('%PDF', $respuesta->getContent());
+    }
+
+    public function test_el_pdf_de_una_salida_finalizada_lista_las_reservas_realizadas_y_lo_aclara(): void
+    {
+        [$realizada, $cancelada] = $this->salidaFinalizada();
+
+        $this->view('pdf.lista-asistencia', [
+            'salida' => $this->salida->fresh()->load('excursion'),
+            'participantes' => Participante::listarDeSalida($this->salida->fresh()),
+        ])
+            ->assertSee('Salida finalizada: participantes de las reservas Realizadas.')
+            ->assertSee('Participantes: 2')
+            ->assertSee('Apellido 30111222')
+            ->assertSee('Apellido 30111333')
+            ->assertDontSee('Apellido 30111444')
+            ->assertSee('R-'.str_pad($realizada->id, 4, '0', STR_PAD_LEFT));
     }
 
     public function test_el_cliente_no_puede_descargar_la_lista_de_asistencia(): void

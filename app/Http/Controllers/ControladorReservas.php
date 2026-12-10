@@ -72,25 +72,31 @@ class ControladorReservas extends Controller
 
     /**
      * CU 21 - Listar participantes (Administrativo, flujo alternativo 3.2).
-     * Nómina de las reservas "Confirmada" de una Salida Programada. Se consulta desde el CU 9.
+     * Nómina de una Salida Programada: reservas "Confirmada", o "Realizada" si la salida
+     * ya finalizó. Se consulta desde el CU 9.
      */
     public function listarParticipantesDeSalida(SalidaProgramada $salida)
     {
         return response()->json([
-            'participantes' => Participante::listarConfirmadosDeSalida($salida->id)
+            'participantes' => Participante::listarDeSalida($salida)
                 ->map(fn (Participante $participante) => $participante->datosParaListado()),
+            // Para aclarar en pantalla de qué estado son las reservas listadas
+            'estado_salida' => $salida->estado,
+            'estado_reservas' => $salida->estadoDeReservasDeLaNomina(),
+            'descripcion' => $salida->descripcionDeLaNomina(),
         ]);
     }
 
     /**
      * CU 21 - Listar participantes (Administrativo).
-     * Descarga la nómina de la salida en PDF, para imprimirla y tomar asistencia a mano.
+     * Descarga la nómina de la salida en PDF, para imprimirla y tomar asistencia a mano
+     * (o, si la salida ya finalizó, como registro de quiénes fueron).
      */
     public function descargarListaDeAsistencia(SalidaProgramada $salida)
     {
         return Pdf::loadView('pdf.lista-asistencia', [
             'salida' => $salida->load('excursion'),
-            'participantes' => Participante::listarConfirmadosDeSalida($salida->id),
+            'participantes' => Participante::listarDeSalida($salida),
         ])->download("asistencia-salida-{$salida->id}-{$salida->fecha_inicio->format('Y-m-d')}.pdf");
     }
 
