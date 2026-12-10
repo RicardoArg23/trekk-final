@@ -677,10 +677,14 @@ function CatalogoAlquiler({ reserva, seleccion, onCerrar, onConfirmado, onVencid
         const n = Math.max(1, Math.floor(Number(cantidades[equipamiento.id]) || 1));
         const actual = elegidos.find((e) => e.id === equipamiento.id)?.cantidad ?? 0;
         let nueva = actual + n;
-        // 12.1.1: no se pueden elegir más elementos que el stock disponible
-        if (nueva > equipamiento.stock_disponible) {
-            setAviso(`No hay stock suficiente de ${equipamiento.nombre}: quedan ${equipamiento.stock_disponible} disponibles.`);
-            nueva = equipamiento.stock_disponible;
+        // Uno por participante (y 12.1.1: sin superar el stock disponible)
+        if (nueva > equipamiento.maximo) {
+            setAviso(
+                equipamiento.maximo < equipamiento.stock_disponible
+                    ? `Podés alquilar como máximo ${equipamiento.maximo} de ${equipamiento.nombre}: uno por participante de la reserva.`
+                    : `No hay stock suficiente de ${equipamiento.nombre}: quedan ${equipamiento.stock_disponible} disponibles.`,
+            );
+            nueva = equipamiento.maximo;
         } else {
             setAviso('');
         }
@@ -721,7 +725,10 @@ function CatalogoAlquiler({ reserva, seleccion, onCerrar, onConfirmado, onVencid
                 <div className="flex items-start justify-between gap-3 border-b border-gray-200 px-5 py-4">
                     <div>
                         <h2 className="font-display text-xl font-semibold text-trekk-texto">Equipamiento disponible para alquiler</h2>
-                        <p className="text-sm text-gray-500">Indicá la cantidad y tocá + para sumarlo a tu selección.</p>
+                        <p className="text-sm text-gray-500">
+                            Indicá la cantidad y tocá + para sumarlo a tu selección. De cada equipo podés alquilar
+                            hasta uno por participante.
+                        </p>
                     </div>
                     <button
                         type="button"
@@ -775,13 +782,14 @@ function CatalogoAlquiler({ reserva, seleccion, onCerrar, onConfirmado, onVencid
                                                     inputMode="numeric"
                                                     aria-label={`Cantidad de ${eq.nombre}`}
                                                     min={1}
-                                                    max={eq.stock_disponible}
+                                                    max={eq.maximo}
                                                     value={cantidades[eq.id] ?? 1}
                                                     onChange={(e) =>
                                                         setCantidades((prev) => ({ ...prev, [eq.id]: e.target.value }))
                                                     }
                                                     className="h-8 w-14 rounded-lg border-gray-200 px-1 text-center text-sm tabular-nums"
                                                 />
+                                                <span className="text-xs text-gray-500 tabular-nums">máx. {eq.maximo}</span>
                                                 <button
                                                     type="button"
                                                     aria-label={`Agregar ${eq.nombre}`}

@@ -389,10 +389,12 @@ class Reserva extends Model
     /**
      * CU 14 - 12.1, paso 2. Valida los elementos y cantidades elegidos del catálogo.
      * Una selección vacía equivale a continuar sin equipamiento.
+     * De cada equipo se alquila como máximo uno por participante (corrección de la cátedra);
+     * el stock se verifica después, en agregarEquipamiento del controlador (12.1.1).
      */
-    public static function validarSeleccionEquipamiento(array $datos): array
+    public function validarSeleccionEquipamiento(array $datos): array
     {
-        return Validator::make($datos, [
+        $seleccion = Validator::make($datos, [
             'equipamientos' => ['present', 'array'],
             'equipamientos.*.id' => ['required', 'integer', 'distinct', 'exists:equipamientos,id'],
             'equipamientos.*.cantidad' => ['required', 'integer', 'min:1'],
@@ -403,6 +405,26 @@ class Reserva extends Model
             'equipamientos.*.cantidad.integer' => 'La cantidad tiene que ser un número entero.',
             'equipamientos.*.cantidad.min' => 'La cantidad tiene que ser al menos 1.',
         ])->validate()['equipamientos'];
+
+        $excedidos = [];
+        foreach ($seleccion as $i => $elemento) {
+            if ($elemento['cantidad'] > $this->cantidad_participantes) {
+                $nombre = Equipamiento::whereKey($elemento['id'])->value('nombre');
+                $excedidos["equipamientos.{$i}.cantidad"] = "Podés alquilar como máximo {$this->cantidad_participantes} "
+                    . "de {$nombre}: uno por participante de la reserva.";
+            }
+        }
+        if ($excedidos) {
+            throw ValidationException::withMessages($excedidos);
+        }
+
+        return $seleccion;
+    }
+
+    /** Máximo de cada equipo que se puede alquilar: uno por participante, sin superar el stock disponible. */
+    public function maximoAlquilable(int $stockDisponible): int
+    {
+        return min($this->cantidad_participantes, $stockDisponible);
     }
 
     /**

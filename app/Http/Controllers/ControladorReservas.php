@@ -475,7 +475,8 @@ class ControladorReservas extends Controller
      * CU 14 - 12.1, paso 1: invoca al CU 25 - Listar equipamientos.
      * DS CU 25: listarConStock(fechaInicio, fechaFin) para el período de la salida.
      * Al stock de cada elemento se le suma lo que esta misma reserva ya tiene retenido,
-     * así el cliente puede modificar su selección.
+     * así el cliente puede modificar su selección. "maximo" es el menor entre la cantidad
+     * de participantes y ese stock (uno por participante).
      */
     public function listarEquipamientosParaReserva(Request $request, Reserva $reserva)
     {
@@ -484,11 +485,13 @@ class ControladorReservas extends Controller
         $retenido = $reserva->equipos_alquilados()->pluck('equipos_alquilados.cantidad', 'equipamientos.id');
 
         return response()->json([
+            'cantidad_participantes' => $reserva->cantidad_participantes,
             'equipamientos' => Equipamiento::listarConStock($fechaInicio, $fechaFin)
-                ->map(fn (array $equipamiento) => [
-                    ...$equipamiento,
-                    'stock_disponible' => $equipamiento['stock_disponible'] + ($retenido[$equipamiento['id']] ?? 0),
-                ]),
+                ->map(function (array $equipamiento) use ($reserva, $retenido) {
+                    $stock = $equipamiento['stock_disponible'] + ($retenido[$equipamiento['id']] ?? 0);
+
+                    return [...$equipamiento, 'stock_disponible' => $stock, 'maximo' => $reserva->maximoAlquilable($stock)];
+                }),
         ]);
     }
 
@@ -502,7 +505,7 @@ class ControladorReservas extends Controller
     public function agregarEquipamiento(Request $request, Reserva $reserva)
     {
         $this->verificarReservaEnCurso($request, $reserva);
-        $seleccion = Reserva::validarSeleccionEquipamiento($request->all());
+        $seleccion = $reserva->validarSeleccionEquipamiento($request->all());
         [$fechaInicio, $fechaFin] = $reserva->getSalidaProgramada()->getFechas();
 
         DB::transaction(function () use ($reserva, $seleccion, $fechaInicio, $fechaFin) {

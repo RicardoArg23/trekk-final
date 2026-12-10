@@ -329,7 +329,25 @@ class RegistrarReservaTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'equipamientos')
             ->assertJsonPath('equipamientos.0.id', $carpa->id)
-            ->assertJsonPath('equipamientos.0.stock_disponible', 4);
+            ->assertJsonPath('equipamientos.0.stock_disponible', 4)
+            // Uno por participante: con 1 participante el máximo es 1 aunque haya 4 en stock
+            ->assertJsonPath('equipamientos.0.maximo', 1);
+    }
+
+    public function test_12_1_el_maximo_es_el_menor_entre_participantes_y_stock(): void
+    {
+        Equipamiento::factory()->create(['nombre' => 'Casco', 'stock' => 10]);
+        Equipamiento::factory()->create(['nombre' => 'Bastones', 'stock' => 2]);
+        $reserva = $this->reservaEnCurso(3);
+
+        $this->actingAs($this->cliente->user)
+            ->getJson(route('reservas.registrar.equipamiento', $reserva))
+            ->assertOk()
+            ->assertJsonPath('cantidad_participantes', 3)
+            ->assertJsonPath('equipamientos.0.nombre', 'Bastones')
+            ->assertJsonPath('equipamientos.0.maximo', 2)   // limita el stock
+            ->assertJsonPath('equipamientos.1.nombre', 'Casco')
+            ->assertJsonPath('equipamientos.1.maximo', 3);  // limitan los participantes
     }
 
     public function test_12_1_agrega_el_equipamiento_lo_retiene_y_suma_al_importe(): void
@@ -340,24 +358,83 @@ class RegistrarReservaTest extends TestCase
 
         $this->actingAs($this->cliente->user)
             ->postJson(route('reservas.registrar.equipamiento.agregar', $reserva), [
-                'equipamientos' => [['id' => $carpa->id, 'cantidad' => 3]],
+                'equipamientos' => [['id' => $carpa->id, 'cantidad' => 2]],
             ])
             ->assertOk()
-            ->assertJsonPath('equipamiento.0.cantidad', 3);
+            ->assertJsonPath('equipamiento.0.cantidad', 2);
 
         // Retenido para el período de la salida
-        $this->assertSame(1, $carpa->stockDisponible(...$this->salida->getFechas()));
+        $this->assertSame(2, $carpa->stockDisponible(...$this->salida->getFechas()));
 
-        // 12.1 paso 5: (500 x 2) + (30 x 3)
+        // 12.1 paso 5: (500 x 2) + (30 x 2)
         $this->actingAs($this->cliente->user)
             ->postJson(route('reservas.registrar.continuar', $reserva))
-            ->assertJsonPath('importe.importe_total', 1090);
+            ->assertJsonPath('importe.importe_total', 1060);
+    }
+
+    public function test_12_1_se_alquila_hasta_uno_por_participante(): void
+    {
+        $casco = Equipamiento::factory()->create(['nombre' => 'Casco', 'stock' => 10]);
+        $reserva = $this->reservaEnCurso(2);
+
+        // Justo el límite: 2 participantes, 2 cascos
+        $this->actingAs($this->cliente->user)
+            ->postJson(route('reservas.registrar.equipamiento.agregar', $reserva), [
+                'equipamientos' => [['id' => $casco->id, 'cantidad' => 2]],
+            ])
+            ->assertOk()
+            ->assertJsonPath('equipamiento.0.cantidad', 2);
+    }
+
+    public function test_12_1_uno_mas_que_los_participantes_se_rechaza_y_conserva_la_seleccion(): void
+    {
+        $casco = Equipamiento::factory()->create(['nombre' => 'Casco', 'stock' => 10]);
+        $reserva = $this->reservaEnCurso(2);
+        $agregar = fn (array $equipamientos) => $this->actingAs($this->cliente->user)
+            ->postJson(route('reservas.registrar.equipamiento.agregar', $reserva), ['equipamientos' => $equipamientos]);
+        $agregar([['id' => $casco->id, 'cantidad' => 1]])->assertOk();
+
+        // Hay stock de sobra, pero son 2 participantes
+        $agregar([['id' => $casco->id, 'cantidad' => 3]])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['equipamientos.0.cantidad' => 'Podés alquilar como máximo 2 de Casco: uno por participante de la reserva.']);
+
+        $this->assertSame([$casco->id => 1], $reserva->equipos_alquilados()->pluck('equipos_alquilados.cantidad', 'equipamientos.id')->all());
+    }
+
+    public function test_12_1_el_limite_se_aplica_a_cada_equipo_por_separado(): void
+    {
+        $casco = Equipamiento::factory()->create(['nombre' => 'Casco', 'stock' => 10]);
+        $bastones = Equipamiento::factory()->create(['nombre' => 'Bastones', 'stock' => 10]);
+        $carpa = Equipamiento::factory()->create(['nombre' => 'Carpa', 'stock' => 10]);
+        $reserva = $this->reservaEnCurso(2);
+        $agregar = fn (array $equipamientos) => $this->actingAs($this->cliente->user)
+            ->postJson(route('reservas.registrar.equipamiento.agregar', $reserva), ['equipamientos' => $equipamientos]);
+
+        // Varios equipos, cada uno dentro del límite: 2 cascos, 2 bastones y 1 carpa
+        $agregar([
+            ['id' => $casco->id, 'cantidad' => 2],
+            ['id' => $bastones->id, 'cantidad' => 2],
+            ['id' => $carpa->id, 'cantidad' => 1],
+        ])->assertOk();
+
+        // Se señala solo el que se pasa; no se guarda nada de la nueva selección
+        $agregar([
+            ['id' => $casco->id, 'cantidad' => 2],
+            ['id' => $bastones->id, 'cantidad' => 3],
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['equipamientos.1.cantidad' => 'Podés alquilar como máximo 2 de Bastones: uno por participante de la reserva.'])
+            ->assertJsonMissingValidationErrors('equipamientos.0.cantidad');
+
+        $this->assertEqualsCanonicalizing([$casco->id => 2, $bastones->id => 2, $carpa->id => 1],
+            $reserva->equipos_alquilados()->pluck('equipos_alquilados.cantidad', 'equipamientos.id')->all());
     }
 
     public function test_12_1_modificar_la_seleccion_reemplaza_la_anterior(): void
     {
         $carpa = Equipamiento::factory()->create(['nombre' => 'Carpa', 'stock' => 4]);
-        $reserva = $this->reservaEnCurso(1);
+        $reserva = $this->reservaEnCurso(4);
         $agregar = fn (array $equipamientos) => $this->actingAs($this->cliente->user)
             ->postJson(route('reservas.registrar.equipamiento.agregar', $reserva), ['equipamientos' => $equipamientos]);
 
@@ -375,7 +452,7 @@ class RegistrarReservaTest extends TestCase
     {
         $carpa = Equipamiento::factory()->create(['nombre' => 'Carpa', 'stock' => 4]);
         $baston = Equipamiento::factory()->create(['nombre' => 'Bastón', 'stock' => 1]);
-        $reserva = $this->reservaEnCurso(1);
+        $reserva = $this->reservaEnCurso(3); // 3 participantes: el límite que corta es el stock
         $agregar = fn (array $equipamientos) => $this->actingAs($this->cliente->user)
             ->postJson(route('reservas.registrar.equipamiento.agregar', $reserva), ['equipamientos' => $equipamientos]);
         $agregar([['id' => $carpa->id, 'cantidad' => 1]])->assertOk();

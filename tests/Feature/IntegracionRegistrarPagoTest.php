@@ -417,16 +417,16 @@ class IntegracionRegistrarPagoTest extends TestCase
             ['dni' => '30111223', 'nombre' => 'Luis', 'apellido' => 'Pérez', 'fecha_nacimiento' => '1988-03-02'],
         ]])->assertOk();
         $this->actingAs($usuario)->postJson(route('reservas.registrar.equipamiento.agregar', $reserva), [
-            'equipamientos' => [['id' => $carpa->id, 'cantidad' => 3]],
+            'equipamientos' => [['id' => $carpa->id, 'cantidad' => 2]],
         ])->assertOk();
 
         $this->confirmarPago($reserva)->assertOk();
 
-        // (2 x USD 500) + (3 x USD 30) = USD 1090
-        $this->assertEquals(['monto' => 1090.0, 'moneda' => 'USD', 'medio_pago' => 'Tarjeta de crédito', 'pagos_previos' => 0],
+        // (2 x USD 500) + (2 x USD 30) = USD 1060
+        $this->assertEquals(['monto' => 1060.0, 'moneda' => 'USD', 'medio_pago' => 'Tarjeta de crédito', 'pagos_previos' => 0],
             $this->pasarela->llamadas[0], 'procesarCobro recibe el importe con el equipamiento alquilado.');
-        $this->assertDatabaseHas('pagos', ['reserva_id' => $reserva->id, 'monto' => 1090, 'tipo_pago' => Pago::TIPO_TOTAL]);
-        $this->assertEquals(1090, $reserva->fresh()->importe_total);
+        $this->assertDatabaseHas('pagos', ['reserva_id' => $reserva->id, 'monto' => 1060, 'tipo_pago' => Pago::TIPO_TOTAL]);
+        $this->assertEquals(1060, $reserva->fresh()->importe_total);
     }
 }
 
