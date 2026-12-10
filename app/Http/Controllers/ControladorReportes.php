@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\GenerarReportePeriodicoRequest;
 use App\Models\Reserva;
+use Illuminate\Http\Request;
 use Illuminate\Database\Eloquent\Collection;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
@@ -16,11 +17,16 @@ class ControladorReportes extends Controller
 {
     /**
      * CU 27 - pasos 1 y 2. Pantalla Generar reporte periódico, que solicita el período.
+     * Si se vuelve a ella porque el período no era válido (3.1, 3.2), conserva las fechas ingresadas.
      */
-    public function mostrarPantallaReporte(): InertiaResponse
+    public function mostrarPantallaReporte(Request $request): InertiaResponse
     {
         return Inertia::render('Admin/Reportes/Periodico', [
             'reporte' => null,
+            'periodo' => [
+                'desde' => (string) $request->query('fecha_inicio', ''),
+                'hasta' => (string) $request->query('fecha_fin', ''),
+            ],
         ]);
     }
 
@@ -74,7 +80,7 @@ class ControladorReportes extends Controller
 
             fputcsv($archivo, []);
             fputcsv($archivo, ['Reporte de conformidad']);
-            fputcsv($archivo, ['Excursión', 'Valoración promedio', 'Cantidad de valoraciones', 'Comentarios']);
+            fputcsv($archivo, ['Excursión', 'Valoración promedio de la salida', 'Cantidad de valoraciones', 'Comentarios sobre la salida']);
             foreach ($reporte['conformidad'] as $conformidad) {
                 fputcsv($archivo, [
                     $conformidad['excursion'],
@@ -151,6 +157,10 @@ class ControladorReportes extends Controller
      * DS CU 27 pasos 12 a 16: calcularConformidad(reservas) -> loop getExcursion() y getConformidad().
      * RN-04: por excursión, valoración promedio (1 a 5), cantidad de valoraciones y comentarios,
      * de mayor a menor promedio. Solo cuentan las reservas con conformidad registrada (CU 20).
+     * Desde que la conformidad califica salida y paquete por separado, el reporte usa la
+     * valoración y el comentario de la salida.
+     * Los comentarios van del más reciente al más antiguo (la pantalla muestra los últimos;
+     * el CSV, todos).
      */
     private function calcularConformidad(Collection $reservas): array
     {
@@ -160,14 +170,18 @@ class ControladorReportes extends Controller
             ->map(fn (Collection $reservasDeLaExcursion) => [
                 'excursion' => $reservasDeLaExcursion->first()->getExcursion()->nombre,
                 'valoracion_promedio' => round(
-                    $reservasDeLaExcursion->avg(fn (Reserva $reserva) => $reserva->getConformidad()->valoracion), 2),
+                    $reservasDeLaExcursion->avg(fn (Reserva $reserva) => $reserva->getConformidad()->valoracion_salida), 2),
                 'valoraciones' => $reservasDeLaExcursion->count(),
                 'comentarios' => $reservasDeLaExcursion
-                    ->filter(fn (Reserva $reserva) => filled($reserva->getConformidad()->comentario))
+                    ->filter(fn (Reserva $reserva) => filled($reserva->getConformidad()->comentario_salida))
+                    ->sortByDesc(fn (Reserva $reserva) => [
+                        $reserva->getConformidad()->created_at?->getTimestamp() ?? 0,
+                        $reserva->getConformidad()->id,
+                    ])
                     ->map(fn (Reserva $reserva) => [
                         'cliente' => $reserva->getCliente()->nombre.' '.$reserva->getCliente()->apellido,
-                        'valoracion' => (int) $reserva->getConformidad()->valoracion,
-                        'comentario' => $reserva->getConformidad()->comentario,
+                        'valoracion' => (int) $reserva->getConformidad()->valoracion_salida,
+                        'comentario' => $reserva->getConformidad()->comentario_salida,
                     ])
                     ->values()
                     ->all(),

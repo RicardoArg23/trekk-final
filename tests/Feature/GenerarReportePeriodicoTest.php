@@ -63,7 +63,13 @@ class GenerarReportePeriodicoTest extends TestCase
         }
 
         if ($valoracion) {
-            $reserva->conformidad()->create(['valoracion' => $valoracion, 'comentario' => $comentario]);
+            // CU 20: el paquete se califica aparte, con otro valor; el reporte usa la valoración de la salida
+            $reserva->conformidad()->create([
+                'valoracion_salida' => $valoracion,
+                'comentario_salida' => $comentario,
+                'valoracion_paquete' => 1,
+                'comentario_paquete' => 'Comentario sobre el paquete',
+            ]);
         }
 
         return $reserva;
@@ -113,12 +119,16 @@ class GenerarReportePeriodicoTest extends TestCase
                     ['excursion' => 'Laguna Esmeralda', 'participantes' => 5],
                     ['excursion' => 'Cerro Tronador', 'participantes' => 1],
                 ])
-                // RN-04: Cerro 5, Laguna (4 + 2) / 2 = 3, con los comentarios
+                // RN-04: Cerro 5, Laguna (4 + 2) / 2 = 3, con los comentarios.
+                // Usa la valoración y el comentario de la salida, no los del paquete (CU 20)
                 ->where('reporte.conformidad.0.excursion', 'Cerro Tronador')
                 ->where('reporte.conformidad.0.valoracion_promedio', 5)
+                ->has('reporte.conformidad.0.comentarios', 0)
                 ->where('reporte.conformidad.1.valoracion_promedio', 3)
                 ->where('reporte.conformidad.1.valoraciones', 2)
-                ->has('reporte.conformidad.1.comentarios', 2));
+                ->has('reporte.conformidad.1.comentarios', 2)
+                ->where('reporte.conformidad.1.comentarios', fn ($comentarios) => collect($comentarios)
+                    ->pluck('comentario')->sort()->values()->all() === ['Hizo frío', 'Muy lindo']));
     }
 
     public function test_rn_01_solo_cuentan_las_realizadas_con_fecha_de_fin_dentro_del_periodo(): void
@@ -152,6 +162,31 @@ class GenerarReportePeriodicoTest extends TestCase
                 ->where('reporte.conformidad.0.valoraciones', 1));
     }
 
+    public function test_rn_04_los_comentarios_van_del_mas_reciente_al_mas_antiguo(): void
+    {
+        $excursion = Excursion::factory()->create(['nombre' => 'Laguna Esmeralda']);
+        foreach (['Primero', 'Segundo', 'Tercero', 'Cuarto'] as $i => $comentario) {
+            $this->travelTo("2026-04-0".($i + 1).' 10:00:00'); // se registran en días distintos
+            $this->reserva(Cliente::factory()->create(), $excursion, '2026-03-10', valoracion: 4, comentario: $comentario);
+        }
+        $this->travelBack();
+
+        // La pantalla muestra los 3 primeros de la lista (los últimos registrados); vienen todos
+        $this->generar('2026-03-01', '2026-03-31')
+            ->assertInertia(fn (Pagina $pagina) => $pagina
+                ->has('reporte.conformidad.0.comentarios', 4)
+                ->where('reporte.conformidad.0.comentarios.0.comentario', 'Cuarto')
+                ->where('reporte.conformidad.0.comentarios.1.comentario', 'Tercero')
+                ->where('reporte.conformidad.0.comentarios.2.comentario', 'Segundo')
+                ->where('reporte.conformidad.0.comentarios.3.comentario', 'Primero'));
+
+        // El CSV trae todos los comentarios
+        $csv = $this->actingAs($this->admin)
+            ->get(route('admin.reportes.exportar', ['fecha_inicio' => '2026-03-01', 'fecha_fin' => '2026-03-31']))
+            ->streamedContent();
+        $this->assertStringContainsString('Cuarto | Tercero | Segundo | Primero', $csv);
+    }
+
     public function test_10_exporta_el_reporte_en_csv(): void
     {
         $this->reserva(Cliente::factory()->create(['nombre' => 'Ana']), Excursion::factory()->create(['nombre' => 'Laguna Esmeralda']), '2026-03-10', valoracion: 4);
@@ -183,6 +218,62 @@ class GenerarReportePeriodicoTest extends TestCase
     {
         $this->generar('2026-04-01', '2026-03-01')
             ->assertSessionHasErrors(['fecha_fin' => 'La fecha de inicio debe ser anterior o igual a la fecha de fin.']);
+    }
+
+    public function test_no_se_pueden_elegir_fechas_futuras(): void
+    {
+        $this->travelTo('2026-06-15 10:00:00');
+
+        // Solo la de fin es futura
+        $this->generar('2026-06-01', '2026-06-16')
+            ->assertSessionHasErrors(['fecha_fin' => 'La fecha de fin no puede ser futura: el reporte solo incluye salidas que ya terminaron.'])
+            ->assertSessionDoesntHaveErrors('fecha_inicio');
+
+        // Las dos son futuras
+        $this->generar('2026-06-20', '2026-06-30')
+            ->assertSessionHasErrors([
+                'fecha_inicio' => 'La fecha de inicio no puede ser futura: el reporte solo incluye salidas que ya terminaron.',
+                'fecha_fin' => 'La fecha de fin no puede ser futura: el reporte solo incluye salidas que ya terminaron.',
+            ]);
+
+        // La exportación valida lo mismo
+        $this->actingAs($this->admin)
+            ->get(route('admin.reportes.exportar', ['fecha_inicio' => '2026-06-01', 'fecha_fin' => '2026-07-01']))
+            ->assertSessionHasErrors('fecha_fin');
+    }
+
+    public function test_un_periodo_invalido_no_redirige_al_mismo_reporte(): void
+    {
+        // Si la página anterior es el mismo reporte inválido (por ejemplo, al recargarlo),
+        // volver "atrás" lo redirigiría a sí mismo sin fin: vuelve a la pantalla del período.
+        $this->travelTo('2026-06-15 10:00:00');
+        $url = route('admin.reportes.generar', ['fecha_inicio' => '2026-06-01', 'fecha_fin' => '2026-06-20']);
+
+        $this->actingAs($this->admin)
+            ->from($url)
+            ->get($url)
+            ->assertRedirect(route('admin.reportes.index', ['fecha_inicio' => '2026-06-01', 'fecha_fin' => '2026-06-20']))
+            ->assertSessionHasErrors('fecha_fin');
+
+        // La pantalla del período no valida, así que no hay bucle, y conserva las fechas ingresadas
+        $this->actingAs($this->admin)
+            ->get(route('admin.reportes.index', ['fecha_inicio' => '2026-06-01', 'fecha_fin' => '2026-06-20']))
+            ->assertOk()
+            ->assertInertia(fn (Pagina $pagina) => $pagina
+                ->where('reporte', null)
+                ->where('periodo', ['desde' => '2026-06-01', 'hasta' => '2026-06-20']));
+    }
+
+    public function test_el_periodo_puede_terminar_hoy(): void
+    {
+        $this->travelTo('2026-06-15 10:00:00');
+        $this->reserva(Cliente::factory()->create(), Excursion::factory()->create(), '2026-06-15');
+
+        $this->generar('2026-06-01', '2026-06-15')
+            ->assertSessionHasNoErrors()
+            ->assertInertia(fn (Pagina $pagina) => $pagina->where('reporte.total_reservas', 1));
+
+        $this->generar('2026-06-15', '2026-06-15')->assertSessionHasNoErrors();
     }
 
     public function test_3_3_no_hay_reservas_realizadas_en_el_periodo(): void

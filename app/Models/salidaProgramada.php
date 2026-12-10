@@ -691,7 +691,7 @@ class SalidaProgramada extends Model
      *  - datos de la salida (getDatos) y el cupo usado (participantes de las reservas "Realizada");
      *  - las reservas "Realizada", con cliente, paquete, participantes (la nómina del CU 21) y la
      *    conformidad que dejó el cliente (CU 20), si la registró;
-     *  - un resumen: valoración promedio y cuántas reservas calificaron la salida.
+     *  - un resumen: valoración promedio de la salida y del paquete, y cuántas reservas calificaron.
      */
     public function detalleFinalizada(): array
     {
@@ -704,7 +704,8 @@ class SalidaProgramada extends Model
             ->get();
         // Misma nómina que el CU 21 para una salida finalizada, agrupada por reserva
         $nomina = Participante::listarDeSalida($this)->groupBy('reserva_id');
-        $valoraciones = $reservas->pluck('conformidad')->filter()->pluck('valoracion');
+        $conformidades = $reservas->pluck('conformidad')->filter();
+        $promedio = fn (string $campo) => $conformidades->isEmpty() ? null : round($conformidades->avg($campo), 1);
 
         return [
             'salida' => [
@@ -712,8 +713,10 @@ class SalidaProgramada extends Model
                 'cupo_usado' => $nomina->flatten()->count(),
             ],
             'resumen' => [
-                'valoracion_promedio' => $valoraciones->isEmpty() ? null : round($valoraciones->avg(), 1),
-                'calificadas' => $valoraciones->count(),
+                // CU 20: la salida y el paquete se califican por separado
+                'promedio_salida' => $promedio('valoracion_salida'),
+                'promedio_paquete' => $promedio('valoracion_paquete'),
+                'calificadas' => $conformidades->count(),
                 'realizadas' => $reservas->count(),
             ],
             'reservas' => $reservas->map(fn (Reserva $reserva) => [
@@ -724,7 +727,7 @@ class SalidaProgramada extends Model
                 ],
                 'paquete' => $reserva->paquete->nombre,
                 'cantidad_participantes' => $nomina->get($reserva->id, collect())->count(),
-                'conformidad' => $reserva->conformidad?->only(['valoracion', 'comentario']),
+                'conformidad' => $reserva->conformidad?->datos(),
                 'participantes' => $nomina->get($reserva->id, collect())
                     ->map(fn (Participante $participante) => $participante->datosParaListado())
                     ->values(),

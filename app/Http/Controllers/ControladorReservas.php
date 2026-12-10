@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\CertificadoMedico;
+use App\Models\Conformidad;
 use App\Models\Cliente;
 use App\Models\Paquete;
 use App\Models\Participante;
@@ -981,7 +982,8 @@ class ControladorReservas extends Controller
     }
 
     /**
-     * Guarda la conformidad en la base de datos.
+     * Guarda la conformidad en la base de datos: una por reserva, con la valoración de la salida
+     * y la del paquete (obligatorias) y un comentario opcional para cada una.
      */
     public function guardarConformidad(Request $request, Reserva $reserva)
     {
@@ -994,19 +996,14 @@ class ControladorReservas extends Controller
             return redirect()->back()->with('error', 'No se puede registrar la conformidad en este momento.');
         }
 
-        $datos = $request->validate([
-            'valoracion' => 'required|integer|min:1|max:5',
-            'comentario' => 'nullable|string|max:1000',
-        ], [
-            'valoracion.required' => 'Debés seleccionar una puntuación.',
-            'valoracion.min' => 'La puntuación mínima es 1.',
-            'valoracion.max' => 'La puntuación máxima es 5.',
-        ]);
+        $datos = Conformidad::validar($request->all());
 
         // Creamos la conformidad asociada a la reserva
         $reserva->conformidad()->create([
-            'valoracion' => $datos['valoracion'],
-            'comentario' => $datos['comentario'] ?? null,
+            'valoracion_salida' => $datos['valoracion_salida'],
+            'comentario_salida' => $datos['comentario_salida'] ?? null,
+            'valoracion_paquete' => $datos['valoracion_paquete'],
+            'comentario_paquete' => $datos['comentario_paquete'] ?? null,
         ]);
 
         return redirect()->back()->with('exito', '¡Gracias por tu opinión! Tu conformidad ha sido registrada.');

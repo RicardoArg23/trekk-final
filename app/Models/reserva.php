@@ -122,6 +122,8 @@ class Reserva extends Model
                 'apellido' => $this->cliente->apellido,
             ],
             'tiene_conformidad' => $this->conformidad !== null,
+            // CU 20: la calificación registrada (salida y paquete), para mostrarla en el listado
+            'conformidad' => $this->conformidad?->datos(),
             'se_puede_cancelar' => $this->sePuedeCancelar(),
             'se_puede_pagar' => $this->admitePago(),
         ];

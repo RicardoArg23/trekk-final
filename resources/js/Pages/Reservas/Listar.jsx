@@ -4,6 +4,7 @@ import EstadoBadge, { etiquetaEstado } from '@/Components/EstadoBadge';
 import ParticipantesReserva from '@/Components/ParticipantesReserva';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import RegistrarConformidadModal from '@/Components/RegistrarConformidadModal';
+import Calificacion from '@/Components/Trekk/Calificacion';
 import BarraListado, { useBusquedaYOrden } from '@/Components/Trekk/BarraListado';
 import {
     IconoAlerta,
@@ -233,6 +234,14 @@ function TarjetaReserva({ reserva: r, onAviso,onCalificar }) {
                     {r.se_puede_pagar && <span className="text-xs text-amber-700">Tenés un pago pendiente</span>}
                 </div>
             </div>
+
+            {/* CU 20 - Calificación registrada: salida y paquete por separado */}
+            {r.conformidad && (
+                <div className="flex flex-col gap-2 border-t border-trekk-borde px-5 py-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-trekk-texto-suave">Tu calificación</p>
+                    <Calificacion conformidad={r.conformidad} />
+                </div>
+            )}
 
             <div className="flex flex-wrap gap-2 border-t border-trekk-borde px-5 py-3">
                 {/* 4.1 - CU 21 Listar participantes */}

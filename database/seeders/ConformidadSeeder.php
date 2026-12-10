@@ -14,8 +14,10 @@ class ConformidadSeeder extends Seeder
         foreach ($reservas as $reserva) {
             Conformidad::create([
                 'reserva_id' => $reserva->id,
-                'valoracion' => fake()->numberBetween(1, 5),
-                'comentario' => fake()->sentence(),
+                'valoracion_salida' => fake()->numberBetween(1, 5),
+                'comentario_salida' => fake()->sentence(),
+                'valoracion_paquete' => fake()->numberBetween(1, 5),
+                'comentario_paquete' => fake()->optional()->sentence(),
             ]);
         }
     }

@@ -264,13 +264,13 @@ class EntregaSeeder extends Seeder
         $this->conformidad($this->reserva('juan', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 15, '18:10'), [
             $this->titular('juan'),
             $this->acompanante('41000111', 'Laura', 'Pérez', '1992-07-20'),
-        ]), 5, 'Paisajes increíbles y el guía estuvo atento todo el recorrido.');
+        ]), 5, 'Paisajes increíbles y el guía estuvo atento todo el recorrido.', 4, 'El almuerzo, bien; la vianda podría ser más abundante.');
         $this->conformidad($this->reserva('ana', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 12, '10:45'), [
             $this->titular('ana'),
-        ]), 4, 'Muy linda experiencia, aunque el último tramo es exigente.');
+        ]), 4, 'Muy linda experiencia, aunque el último tramo es exigente.', 4, null);
         $this->conformidad($this->reserva('lucas', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 9, '21:20'), [
             $this->titular('lucas'),
-        ]), 5, 'La mejor caminata que hice en el sur.');
+        ]), 5, 'La mejor caminata que hice en el sur.', 3, 'El almuerzo llegó frío.');
 
         $inicio = $this->dia(-43);
         $salida = $this->salida('frey', $inicio, '08:00:00', 10, 110, 'elena', ['nicolas'], ['bolsa']);
@@ -282,10 +282,10 @@ class EntregaSeeder extends Seeder
         $this->conformidad($this->reserva('sofia', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 14, '09:15'), [
             $this->titular('sofia'),
             $this->acompanante('42000222', 'Bruno', 'Herrera', '1991-04-11'),
-        ]), 3, 'El refugio estaba lleno y la cena se demoró bastante.');
+        ]), 4, 'Buen ritmo y el guía conocía mucho la zona.', 2, 'El refugio estaba lleno y la cena se demoró bastante.');
         $this->conformidad($this->reserva('martin', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 12, '16:00'), [
             $this->titular('martin'),
-        ]), 4, 'Buena organización y grupo muy agradable.');
+        ]), 4, 'Buena organización y grupo muy agradable.', 5, 'Las camas del refugio, impecables.');
 
         $inicio = $this->dia(-33);
         $salida = $this->salida('lanin', $inicio, '06:30:00', 8, 260, 'tomas', ['julieta'], ['crampones', 'casco']);
@@ -297,10 +297,10 @@ class EntregaSeeder extends Seeder
         $this->conformidad($this->reserva('valentina', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 18, '19:40'), [
             $this->titular('valentina', $certificado),
             $this->acompanante('43000333', 'Ignacio', 'Ríos', '1993-12-02', $certificado),
-        ]), 4, 'Hicimos cumbre con buen clima. Muy recomendable.');
+        ]), 4, 'Hicimos cumbre con buen clima. Muy recomendable.', 3, 'En el refugio hacía mucho frío de noche.');
         $this->conformidad($this->reserva('diego', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 16, '08:25'), [
             $this->titular('diego', $certificado),
-        ]), 5, 'Guías muy profesionales en todo momento.');
+        ]), 5, 'Guías muy profesionales en todo momento.', 4, null);
     }
 
     // ---------- Salidas próximas (entre 6 y 41 días adelante) ----------
@@ -587,12 +587,15 @@ class EntregaSeeder extends Seeder
         }
     }
 
-    private function conformidad(Reserva $reserva, int $valoracion, string $comentario): void
+    /** CU 20: la salida y el paquete se califican por separado, cada uno con su comentario opcional. */
+    private function conformidad(Reserva $reserva, int $valoracionSalida, ?string $comentarioSalida, int $valoracionPaquete, ?string $comentarioPaquete): void
     {
         Conformidad::create([
             'reserva_id' => $reserva->id,
-            'valoracion' => $valoracion,
-            'comentario' => $comentario,
+            'valoracion_salida' => $valoracionSalida,
+            'comentario_salida' => $comentarioSalida,
+            'valoracion_paquete' => $valoracionPaquete,
+            'comentario_paquete' => $comentarioPaquete,
         ]);
     }
 }

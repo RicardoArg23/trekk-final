@@ -8,13 +8,24 @@ import { formatearFecha } from '@/Components/Trekk/fechas';
 // dd/mm/aaaa
 const formatFecha = formatearFecha;
 
+// El reporte solo incluye salidas que ya terminaron: no se eligen fechas futuras
+// (el servidor también lo valida). Hoy, como 'Y-m-d' en la hora local.
+const hoy = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// Conformidad: cuántos comentarios se muestran por excursión (los más recientes)
+const COMENTARIOS_VISIBLES = 3;
+
 const botonSecundario =
     'inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-trekk-tarjeta px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100';
 
-export default function Periodico({ reporte = null, error = null }) {
+export default function Periodico({ reporte = null, periodo = null, error = null }) {
     const form = useForm({
-        fecha_inicio: reporte?.periodo.desde ?? '',
-        fecha_fin: reporte?.periodo.hasta ?? '',
+        // Las fechas del reporte generado o, si el período no era válido, las ingresadas
+        fecha_inicio: (reporte?.periodo ?? periodo)?.desde ?? '',
+        fecha_fin: (reporte?.periodo ?? periodo)?.hasta ?? '',
     });
 
     // Pasos 3 y 4: el servidor valida el período (3.1 y 3.2) y genera los reportes
@@ -57,6 +68,7 @@ export default function Periodico({ reporte = null, error = null }) {
                         <CampoFecha
                             value={form.data.fecha_inicio}
                             onChange={(e) => form.setData('fecha_inicio', e.target.value)}
+                            max={form.data.fecha_fin || hoy()}
                             classNameContenedor="relative w-44"
                             className="w-full rounded-lg border-gray-200 text-sm font-normal focus:border-trekk-primario focus:ring-trekk-primario"
                         />
@@ -66,6 +78,8 @@ export default function Periodico({ reporte = null, error = null }) {
                         <CampoFecha
                             value={form.data.fecha_fin}
                             onChange={(e) => form.setData('fecha_fin', e.target.value)}
+                            min={form.data.fecha_inicio || undefined}
+                            max={hoy()}
                             classNameContenedor="relative w-44"
                             className="w-full rounded-lg border-gray-200 text-sm font-normal focus:border-trekk-primario focus:ring-trekk-primario"
                         />
@@ -142,7 +156,8 @@ export default function Periodico({ reporte = null, error = null }) {
                                     No hay valoraciones registradas en el período.
                                 </p>
                             ) : (
-                                <Tabla encabezados={['Excursión', 'Valoración promedio', 'Valoraciones', 'Comentarios']}>
+                                // CU 20: por ahora el reporte usa la valoración y el comentario de la salida
+                                <Tabla encabezados={['Excursión', 'Valoración promedio de la salida', 'Valoraciones', 'Comentarios sobre la salida']}>
                                     {reporte.conformidad.map((c) => (
                                         <tr key={c.excursion}>
                                             <td className="font-medium">{c.excursion}</td>
@@ -154,13 +169,23 @@ export default function Periodico({ reporte = null, error = null }) {
                                             <td className="tabular-nums">{c.valoraciones}</td>
                                             <td className="text-gray-500">
                                                 {c.comentarios.length ? (
+                                                    // Solo los últimos comentarios (vienen del más reciente al más antiguo); el CSV trae todos
                                                     <ul className="flex flex-col gap-1">
-                                                        {c.comentarios.map((comentario, i) => (
+                                                        {c.comentarios.slice(0, COMENTARIOS_VISIBLES).map((comentario, i) => (
                                                             <li key={i}>
                                                                 “{comentario.comentario}”{' '}
                                                                 <span className="text-xs text-gray-500">— {comentario.cliente}</span>
                                                             </li>
                                                         ))}
+                                                        {c.comentarios.length > COMENTARIOS_VISIBLES && (
+                                                            <li className="text-xs text-gray-500">
+                                                                y {c.comentarios.length - COMENTARIOS_VISIBLES}{' '}
+                                                                {c.comentarios.length - COMENTARIOS_VISIBLES === 1
+                                                                    ? 'comentario más'
+                                                                    : 'comentarios más'}{' '}
+                                                                (están todos en el CSV)
+                                                            </li>
+                                                        )}
                                                     </ul>
                                                 ) : (
                                                     '—'

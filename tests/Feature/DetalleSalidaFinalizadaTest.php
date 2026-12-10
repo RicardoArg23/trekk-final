@@ -51,8 +51,11 @@ class DetalleSalidaFinalizadaTest extends TestCase
         return User::factory()->create(['rol' => 'admin']);
     }
 
-    /** Reserva con sus participantes y, opcionalmente, la conformidad del cliente. */
-    private function reserva(Paquete $paquete, string $estado, array $dnis, ?int $valoracion = null, ?string $comentario = null, string $cliente = 'Ana'): Reserva
+    /**
+     * Reserva con sus participantes y, opcionalmente, la conformidad del cliente:
+     * [valoración de la salida, valoración del paquete, comentario de la salida, comentario del paquete].
+     */
+    private function reserva(Paquete $paquete, string $estado, array $dnis, ?array $conformidad = null, string $cliente = 'Ana'): Reserva
     {
         $reserva = Reserva::factory()->create([
             'cliente_id' => Cliente::factory()->create(['nombre' => $cliente, 'apellido' => 'Pérez', 'dni' => '2'.$dnis[0]])->id,
@@ -69,8 +72,13 @@ class DetalleSalidaFinalizadaTest extends TestCase
                 'estado_requisito_medico' => Participante::REQUISITO_NO_REQUERIDO,
             ]);
         }
-        if ($valoracion) {
-            $reserva->conformidad()->create(['valoracion' => $valoracion, 'comentario' => $comentario]);
+        if ($conformidad) {
+            $reserva->conformidad()->create([
+                'valoracion_salida' => $conformidad[0],
+                'valoracion_paquete' => $conformidad[1],
+                'comentario_salida' => $conformidad[2] ?? null,
+                'comentario_paquete' => $conformidad[3] ?? null,
+            ]);
         }
 
         return $reserva;
@@ -126,27 +134,35 @@ class DetalleSalidaFinalizadaTest extends TestCase
 
     public function test_cada_reserva_muestra_su_calificacion_o_queda_sin_calificar(): void
     {
-        $this->reserva($this->clasico, Reserva::ESTADO_REALIZADA, ['3001'], 5, 'Excelente guía');
-        $this->reserva($this->clasico, Reserva::ESTADO_REALIZADA, ['3002'], 4);
+        $this->reserva($this->clasico, Reserva::ESTADO_REALIZADA, ['3001'], [5, 3, 'Excelente guía', 'El almuerzo, frío']);
+        $this->reserva($this->clasico, Reserva::ESTADO_REALIZADA, ['3002'], [4, 5]);
         $this->reserva($this->clasico, Reserva::ESTADO_REALIZADA, ['3003']);
 
+        // CU 20: salida y paquete por separado
         $this->verDetalle()
             ->assertInertia(fn (Pagina $pagina) => $pagina
-                ->where('reservas.0.conformidad', ['valoracion' => 5, 'comentario' => 'Excelente guía'])
-                ->where('reservas.1.conformidad', ['valoracion' => 4, 'comentario' => null])
+                ->where('reservas.0.conformidad', [
+                    'valoracion_salida' => 5, 'comentario_salida' => 'Excelente guía',
+                    'valoracion_paquete' => 3, 'comentario_paquete' => 'El almuerzo, frío',
+                ])
+                ->where('reservas.1.conformidad', [
+                    'valoracion_salida' => 4, 'comentario_salida' => null,
+                    'valoracion_paquete' => 5, 'comentario_paquete' => null,
+                ])
                 ->where('reservas.2.conformidad', null));
     }
 
     public function test_el_resumen_tiene_el_promedio_y_cuantas_reservas_calificaron(): void
     {
-        $this->reserva($this->clasico, Reserva::ESTADO_REALIZADA, ['3001'], 5);
-        $this->reserva($this->clasico, Reserva::ESTADO_REALIZADA, ['3002'], 4);
-        $this->reserva($this->clasico, Reserva::ESTADO_REALIZADA, ['3003'], 4);
+        $this->reserva($this->clasico, Reserva::ESTADO_REALIZADA, ['3001'], [5, 2]);
+        $this->reserva($this->clasico, Reserva::ESTADO_REALIZADA, ['3002'], [4, 3]);
+        $this->reserva($this->clasico, Reserva::ESTADO_REALIZADA, ['3003'], [4, 3]);
         $this->reserva($this->clasico, Reserva::ESTADO_REALIZADA, ['3004']); // sin calificar
 
         $this->verDetalle()
             ->assertInertia(fn (Pagina $pagina) => $pagina
-                ->where('resumen.valoracion_promedio', 4.3) // (5 + 4 + 4) / 3
+                ->where('resumen.promedio_salida', 4.3)  // (5 + 4 + 4) / 3
+                ->where('resumen.promedio_paquete', 2.7) // (2 + 3 + 3) / 3
                 ->where('resumen.calificadas', 3)
                 ->where('resumen.realizadas', 4));
     }
@@ -157,7 +173,8 @@ class DetalleSalidaFinalizadaTest extends TestCase
 
         $this->verDetalle()
             ->assertInertia(fn (Pagina $pagina) => $pagina
-                ->where('resumen.valoracion_promedio', null)
+                ->where('resumen.promedio_salida', null)
+                ->where('resumen.promedio_paquete', null)
                 ->where('resumen.calificadas', 0)
                 ->where('resumen.realizadas', 1));
     }

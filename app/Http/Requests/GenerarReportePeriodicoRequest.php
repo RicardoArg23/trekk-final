@@ -9,6 +9,8 @@ use Illuminate\Foundation\Http\FormRequest;
  *
  * El período es obligatorio y la fecha de inicio debe ser anterior o igual a
  * la fecha de fin (flujos alternativos 3.1 y 3.2).
+ * Ninguna de las dos puede ser futura: el reporte se arma con reservas "Realizada",
+ * es decir, de salidas que ya terminaron.
  */
 class GenerarReportePeriodicoRequest extends FormRequest
 {
@@ -23,9 +25,19 @@ class GenerarReportePeriodicoRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'fecha_inicio' => ['required', 'date'],
-            'fecha_fin' => ['required', 'date', 'after_or_equal:fecha_inicio'],
+            'fecha_inicio' => ['required', 'date', 'before_or_equal:today'],
+            'fecha_fin' => ['required', 'date', 'after_or_equal:fecha_inicio', 'before_or_equal:today'],
         ];
+    }
+
+    /**
+     * Si el período no es válido, vuelve a la pantalla que lo solicita (pasos 1 y 2) con las
+     * fechas ingresadas, y no a la página anterior: si la anterior era este mismo reporte
+     * (por ejemplo, al recargarlo), se redirigiría a sí mismo sin fin.
+     */
+    protected function getRedirectUrl(): string
+    {
+        return route('admin.reportes.index', array_filter($this->only(['fecha_inicio', 'fecha_fin'])));
     }
 
     /**
@@ -48,6 +60,8 @@ class GenerarReportePeriodicoRequest extends FormRequest
             'fecha_inicio.required' => 'Debe ingresar ambas fechas del período a consultar.',
             'fecha_fin.required' => 'Debe ingresar ambas fechas del período a consultar.',
             'fecha_fin.after_or_equal' => 'La fecha de inicio debe ser anterior o igual a la fecha de fin.',
+            'fecha_inicio.before_or_equal' => 'La fecha de inicio no puede ser futura: el reporte solo incluye salidas que ya terminaron.',
+            'fecha_fin.before_or_equal' => 'La fecha de fin no puede ser futura: el reporte solo incluye salidas que ya terminaron.',
         ];
     }
 }

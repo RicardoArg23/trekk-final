@@ -1,6 +1,7 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import EstadoBadge from '@/Components/EstadoBadge';
-import { IconoEstrella, IconoVolver } from '@/Components/Trekk/Iconos';
+import Calificacion, { Estrellas } from '@/Components/Trekk/Calificacion';
+import { IconoVolver } from '@/Components/Trekk/Iconos';
 import { formatearFecha } from '@/Components/Trekk/fechas';
 import { Head, Link } from '@inertiajs/react';
 
@@ -34,16 +35,13 @@ export default function Detalle({ salida, resumen, reservas }) {
                 </div>
 
                 {/* Resumen de valoraciones */}
-                <section aria-label="Resumen" className="grid gap-3 sm:grid-cols-3">
-                    <Dato titulo="Valoración promedio">
-                        {resumen.valoracion_promedio === null ? (
-                            <span className="text-gray-500">Sin calificaciones</span>
-                        ) : (
-                            <span className="flex items-center gap-2">
-                                <span className="tabular-nums">{resumen.valoracion_promedio.toFixed(1)} / 5</span>
-                                <Estrellas valor={Math.round(resumen.valoracion_promedio)} />
-                            </span>
-                        )}
+                <section aria-label="Resumen" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {/* CU 20: la salida y el paquete se califican por separado */}
+                    <Dato titulo="Promedio de la salida">
+                        <Promedio valor={resumen.promedio_salida} />
+                    </Dato>
+                    <Dato titulo="Promedio del paquete">
+                        <Promedio valor={resumen.promedio_paquete} />
                     </Dato>
                     <Dato titulo="Reservas que la calificaron">
                         <span className="tabular-nums">
@@ -109,19 +107,10 @@ function TarjetaReserva({ reserva }) {
                     </p>
                 </div>
 
-                {/* Calificación del cliente (CU 20) */}
-                <div className="flex max-w-sm flex-col items-start gap-1 sm:items-end">
+                {/* Calificación del cliente (CU 20): salida y paquete por separado */}
+                <div className="flex w-full max-w-sm flex-col items-start gap-1 sm:w-auto">
                     {reserva.conformidad ? (
-                        <>
-                            <Estrellas valor={reserva.conformidad.valoracion} />
-                            <p className="text-sm text-gray-700 sm:text-right">
-                                {reserva.conformidad.comentario ? (
-                                    <>“{reserva.conformidad.comentario}”</>
-                                ) : (
-                                    <span className="text-gray-500">Sin comentario</span>
-                                )}
-                            </p>
-                        </>
+                        <Calificacion conformidad={reserva.conformidad} />
                     ) : (
                         <span className="rounded-full border border-gray-200 bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">
                             Sin calificar
@@ -160,16 +149,14 @@ function TarjetaReserva({ reserva }) {
     );
 }
 
-// Valoración de 1 a 5 en estrellas
-function Estrellas({ valor }) {
+// Promedio de 1 a 5, con un decimal y en estrellas
+function Promedio({ valor }) {
+    if (valor === null) return <span className="text-gray-500">Sin calificaciones</span>;
+
     return (
-        <span className="flex items-center gap-0.5" role="img" aria-label={`${valor} de 5 estrellas`}>
-            {[1, 2, 3, 4, 5].map((n) => (
-                <IconoEstrella
-                    key={n}
-                    className={'h-4 w-4 ' + (n <= valor ? 'fill-current text-trekk-acento' : 'text-gray-400')}
-                />
-            ))}
+        <span className="flex flex-wrap items-center gap-2">
+            <span className="tabular-nums">{Number(valor).toFixed(1)} / 5</span>
+            <Estrellas valor={Math.round(valor)} />
         </span>
     );
 }
