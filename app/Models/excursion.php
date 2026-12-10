@@ -133,7 +133,8 @@ class Excursion extends Model
     {
         return Validator::make($datosExcursion, [
             'nombre' => [
-                'required', 'string', 'max:120','regex:/^[\pL\s\-]+$/u',
+                // Letras, números (ej. "Cerro 2000"), espacios y guiones
+                'required', 'string', 'max:120', 'regex:/^[\pL\pN\s\-]+$/u',
                 function ($atributo, $valor, $fallar) use ($idExcluido) {
                     if (self::existeNombre($valor, $idExcluido)) {
                         $fallar('Ya existe una excursión registrada con ese nombre.');
@@ -158,7 +159,7 @@ class Excursion extends Model
             'duracion.min' => 'La duración de la excursión debe ser de al menos un día.',
             'duracion.max' => 'La duración no puede superar los 365 días.',
             'nombre.max' => 'El nombre no puede superar los 120 caracteres.',
-            'nombre.regex' => 'El nombre de la excursión solo puede contener letras, espacios y guiones.',
+            'nombre.regex' => 'El nombre de la excursión solo puede contener letras, números, espacios y guiones.',
             'punto_de_encuentro.max' => 'El punto de encuentro no puede superar los 255 caracteres.',
             'imagen.file' => 'El archivo seleccionado no es válido.',
             'imagen.uploaded' => 'No se pudo subir la imagen.',

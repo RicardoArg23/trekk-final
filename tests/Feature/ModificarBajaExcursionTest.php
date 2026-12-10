@@ -127,6 +127,36 @@ class ModificarBajaExcursionTest extends TestCase
             ->assertSessionHasErrors('nombre');
     }
 
+    public function test_el_nombre_modificado_acepta_numeros(): void
+    {
+        $this->actingAs($this->administrativo())
+            ->put(route('excursiones.actualizar', $this->excursion->id),
+                $this->datosValidos(['nombre' => 'Cerro 2000']))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('excursiones', ['id' => $this->excursion->id, 'nombre' => 'Cerro 2000']);
+    }
+
+    public function test_el_nombre_modificado_no_acepta_simbolos(): void
+    {
+        $this->actingAs($this->administrativo())
+            ->put(route('excursiones.actualizar', $this->excursion->id),
+                $this->datosValidos(['nombre' => 'Cerro 2000 (norte)']))
+            ->assertSessionHasErrors('nombre');
+
+        $this->assertDatabaseHas('excursiones', ['id' => $this->excursion->id, 'nombre' => 'Laguna de los Témpanos']);
+    }
+
+    public function test_no_se_puede_usar_el_nombre_con_numeros_de_otra_excursion(): void
+    {
+        Excursion::factory()->create(['nombre' => 'Cerro 2000']);
+
+        $this->actingAs($this->administrativo())
+            ->put(route('excursiones.actualizar', $this->excursion->id),
+                $this->datosValidos(['nombre' => 'cerro 2000']))
+            ->assertSessionHasErrors('nombre');
+    }
+
     public function test_5_1_datos_invalidos_vuelven_al_formulario(): void
     {
         $this->actingAs($this->administrativo())

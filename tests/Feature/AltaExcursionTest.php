@@ -107,6 +107,35 @@ class AltaExcursionTest extends TestCase
         $this->assertDatabaseCount('excursiones', 1);
     }
 
+    public function test_el_nombre_acepta_numeros(): void
+    {
+        $this->actingAs($this->administrativo())
+            ->post(route('excursiones.registrar'), $this->datosValidos(['nombre' => 'Cerro 2000']))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('excursiones', ['nombre' => 'Cerro 2000']);
+    }
+
+    public function test_el_nombre_no_acepta_simbolos(): void
+    {
+        $this->actingAs($this->administrativo())
+            ->post(route('excursiones.registrar'), $this->datosValidos(['nombre' => 'Cerro #2000!']))
+            ->assertSessionHasErrors(['nombre' => 'El nombre de la excursión solo puede contener letras, números, espacios y guiones.']);
+
+        $this->assertDatabaseCount('excursiones', 0);
+    }
+
+    public function test_rn03_un_nombre_con_numeros_tampoco_se_puede_repetir(): void
+    {
+        Excursion::factory()->create(['nombre' => 'Cerro 2000']);
+
+        $this->actingAs($this->administrativo())
+            ->post(route('excursiones.registrar'), $this->datosValidos(['nombre' => 'CERRO 2000']))
+            ->assertSessionHasErrors('nombre');
+
+        $this->assertDatabaseCount('excursiones', 1);
+    }
+
     // ---------- Imagen de la excursión ----------
 
     public function test_la_imagen_se_guarda_y_se_puede_ver(): void

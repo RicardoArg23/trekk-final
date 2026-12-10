@@ -182,6 +182,24 @@ class RegistrarPaqueteTest extends TestCase
         $this->registrar(['nombre' => 'Clásico'], $otra)->assertSessionHasNoErrors();
     }
 
+    public function test_el_nombre_acepta_numeros_pero_no_simbolos(): void
+    {
+        $this->registrar(['nombre' => 'Paquete 2 noches'])->assertSessionHasNoErrors();
+        $this->assertSame('Paquete 2 noches', $this->salida->paquetes()->sole()->nombre);
+
+        $this->registrar(['nombre' => 'Paquete #3'])
+            ->assertSessionHasErrors(['nombre' => 'El nombre del paquete solo puede contener letras, números, espacios y guiones.']);
+        $this->assertSame(1, Paquete::count());
+    }
+
+    public function test_un_nombre_con_numeros_no_se_repite_en_la_misma_salida(): void
+    {
+        $this->registrar(['nombre' => 'Paquete 2 noches'])->assertSessionHasNoErrors();
+
+        $this->registrar(['nombre' => 'PAQUETE 2 NOCHES'])->assertSessionHasErrors('nombre');
+        $this->assertSame(1, Paquete::count());
+    }
+
     // ---------- Alternativo 3.1: CU 24 - Listar servicios ----------
 
     public function test_lista_los_servicios_con_su_precio(): void
