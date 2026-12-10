@@ -19,6 +19,21 @@ use Inertia\Inertia;
 class ControladorSalidas extends Controller
 {
     /**
+     * Detalle de una salida finalizada (solo Administrativo): datos de la salida, reservas
+     * realizadas con su conformidad y participantes, y el resumen de valoraciones.
+     * Se accede desde el CU 9 ("Ver detalle" en las salidas finalizadas).
+     */
+    public function verDetalleFinalizada(SalidaProgramada $salida)
+    {
+        if ($salida->estado !== SalidaProgramada::ESTADO_FINALIZADA) {
+            return redirect()->route('salidas.listar')
+                ->with('error', 'El detalle solo está disponible para salidas finalizadas.');
+        }
+
+        return Inertia::render('Salidas/Detalle', $salida->detalleFinalizada());
+    }
+
+    /**
      * CU 9 - Listar Salidas Programadas.
      * Administrativo -> DS: listarSalidas(filtros).
      * Cliente        -> DS: listarSalidas(idExcursion).

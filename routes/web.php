@@ -210,6 +210,11 @@ Route::middleware('auth')->group(function () {
         Route::post('/salidas/{salida}/cancelar', [ControladorSalidas::class, 'cancelar'])
             ->whereNumber('salida')
             ->name('salidas.cancelar');
+
+        // Detalle de una salida finalizada: reservas realizadas, participantes y conformidades
+        Route::get('/salidas/{salida}/detalle', [ControladorSalidas::class, 'verDetalleFinalizada'])
+            ->whereNumber('salida')
+            ->name('salidas.detalle');
     });
 });
 

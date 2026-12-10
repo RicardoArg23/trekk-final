@@ -313,6 +313,15 @@ function BarraAcciones({ salida, onListarParticipantes, onCancelar }) {
                             Modificar
                         </Link>
                     )}
+                    {/* Detalle de la salida finalizada: reservas realizadas, participantes y conformidades */}
+                    {salida.estado === 'FINALIZADA' && (
+                        <Link
+                            href={route('salidas.detalle', salida.id)}
+                            className="rounded-lg bg-trekk-primario px-4 py-2 text-sm font-medium text-trekk-primario-texto hover:bg-trekk-primario-hover"
+                        >
+                            Ver detalle
+                        </Link>
+                    )}
                     {/* CU 21 - Listar participantes de la salida */}
                     <button
                         type="button"

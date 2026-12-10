@@ -686,6 +686,52 @@ class SalidaProgramada extends Model
         });
     }
 
+    /**
+     * Detalle de una salida finalizada (Administrativo), en una sola pantalla:
+     *  - datos de la salida (getDatos) y el cupo usado (participantes de las reservas "Realizada");
+     *  - las reservas "Realizada", con cliente, paquete, participantes (la nómina del CU 21) y la
+     *    conformidad que dejó el cliente (CU 20), si la registró;
+     *  - un resumen: valoración promedio y cuántas reservas calificaron la salida.
+     */
+    public function detalleFinalizada(): array
+    {
+        $this->load(['excursion', 'empleados', 'equipoPrestado'])->loadCount('paquetes');
+
+        $reservas = Reserva::whereHas('paquete', fn ($consulta) => $consulta->where('salida_programada_id', $this->id))
+            ->where('estado', Reserva::ESTADO_REALIZADA)
+            ->with(['cliente', 'paquete', 'conformidad'])
+            ->orderBy('id')
+            ->get();
+        // Misma nómina que el CU 21 para una salida finalizada, agrupada por reserva
+        $nomina = Participante::listarDeSalida($this)->groupBy('reserva_id');
+        $valoraciones = $reservas->pluck('conformidad')->filter()->pluck('valoracion');
+
+        return [
+            'salida' => [
+                ...$this->getDatos(),
+                'cupo_usado' => $nomina->flatten()->count(),
+            ],
+            'resumen' => [
+                'valoracion_promedio' => $valoraciones->isEmpty() ? null : round($valoraciones->avg(), 1),
+                'calificadas' => $valoraciones->count(),
+                'realizadas' => $reservas->count(),
+            ],
+            'reservas' => $reservas->map(fn (Reserva $reserva) => [
+                'id' => $reserva->id,
+                'cliente' => [
+                    'nombre' => $reserva->cliente->nombre . ' ' . $reserva->cliente->apellido,
+                    'dni' => $reserva->cliente->dni,
+                ],
+                'paquete' => $reserva->paquete->nombre,
+                'cantidad_participantes' => $nomina->get($reserva->id, collect())->count(),
+                'conformidad' => $reserva->conformidad?->only(['valoracion', 'comentario']),
+                'participantes' => $nomina->get($reserva->id, collect())
+                    ->map(fn (Participante $participante) => $participante->datosParaListado())
+                    ->values(),
+            ])->values(),
+        ];
+    }
+
     /** Devuelve a los convenios las camas que ocupaban las reservas, agrupadas por paquete con refugio. */
     private function liberarCamas(Collection $reservas): void
     {
