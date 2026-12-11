@@ -93,7 +93,7 @@ class GenerarReportePeriodicoTest extends TestCase
                 ->where('reporte', null));
     }
 
-    public function test_5_a_9_genera_los_tres_reportes_ordenados(): void
+    public function test_5_a_9_genera_clientes_y_actividades_frecuentes_ordenados(): void
     {
         $ana = Cliente::factory()->create(['nombre' => 'Ana', 'apellido' => 'Paz', 'dni' => '30111222']);
         $beto = Cliente::factory()->create(['nombre' => 'Beto']);
@@ -119,16 +119,8 @@ class GenerarReportePeriodicoTest extends TestCase
                     ['excursion' => 'Laguna Esmeralda', 'participantes' => 5],
                     ['excursion' => 'Cerro Tronador', 'participantes' => 1],
                 ])
-                // RN-04: Cerro 5, Laguna (4 + 2) / 2 = 3, con los comentarios.
-                // Usa la valoración y el comentario de la salida, no los del paquete (CU 20)
-                ->where('reporte.conformidad.0.excursion', 'Cerro Tronador')
-                ->where('reporte.conformidad.0.valoracion_promedio', 5)
-                ->has('reporte.conformidad.0.comentarios', 0)
-                ->where('reporte.conformidad.1.valoracion_promedio', 3)
-                ->where('reporte.conformidad.1.valoraciones', 2)
-                ->has('reporte.conformidad.1.comentarios', 2)
-                ->where('reporte.conformidad.1.comentarios', fn ($comentarios) => collect($comentarios)
-                    ->pluck('comentario')->sort()->values()->all() === ['Hizo frío', 'Muy lindo']));
+                // La conformidad (RN-04) se consulta en la pestaña Valoraciones
+                ->missing('reporte.conformidad'));
     }
 
     public function test_rn_01_solo_cuentan_las_realizadas_con_fecha_de_fin_dentro_del_periodo(): void
@@ -149,44 +141,6 @@ class GenerarReportePeriodicoTest extends TestCase
                 ->where('reporte.clientes_frecuentes.0.reservas', 2));
     }
 
-    public function test_rn_04_las_reservas_sin_conformidad_no_cuentan_en_el_promedio(): void
-    {
-        $cliente = Cliente::factory()->create();
-        $excursion = Excursion::factory()->create();
-        $this->reserva($cliente, $excursion, '2026-03-10', valoracion: 4);
-        $this->reserva($cliente, $excursion, '2026-03-12');
-
-        $this->generar('2026-03-01', '2026-03-31')
-            ->assertInertia(fn (Pagina $pagina) => $pagina
-                ->where('reporte.conformidad.0.valoracion_promedio', 4)
-                ->where('reporte.conformidad.0.valoraciones', 1));
-    }
-
-    public function test_rn_04_los_comentarios_van_del_mas_reciente_al_mas_antiguo(): void
-    {
-        $excursion = Excursion::factory()->create(['nombre' => 'Laguna Esmeralda']);
-        foreach (['Primero', 'Segundo', 'Tercero', 'Cuarto'] as $i => $comentario) {
-            $this->travelTo("2026-04-0".($i + 1).' 10:00:00'); // se registran en días distintos
-            $this->reserva(Cliente::factory()->create(), $excursion, '2026-03-10', valoracion: 4, comentario: $comentario);
-        }
-        $this->travelBack();
-
-        // La pantalla muestra los 3 primeros de la lista (los últimos registrados); vienen todos
-        $this->generar('2026-03-01', '2026-03-31')
-            ->assertInertia(fn (Pagina $pagina) => $pagina
-                ->has('reporte.conformidad.0.comentarios', 4)
-                ->where('reporte.conformidad.0.comentarios.0.comentario', 'Cuarto')
-                ->where('reporte.conformidad.0.comentarios.1.comentario', 'Tercero')
-                ->where('reporte.conformidad.0.comentarios.2.comentario', 'Segundo')
-                ->where('reporte.conformidad.0.comentarios.3.comentario', 'Primero'));
-
-        // El CSV trae todos los comentarios
-        $csv = $this->actingAs($this->admin)
-            ->get(route('admin.reportes.exportar', ['fecha_inicio' => '2026-03-01', 'fecha_fin' => '2026-03-31']))
-            ->streamedContent();
-        $this->assertStringContainsString('Cuarto | Tercero | Segundo | Primero', $csv);
-    }
-
     public function test_10_exporta_el_reporte_en_csv(): void
     {
         $this->reserva(Cliente::factory()->create(['nombre' => 'Ana']), Excursion::factory()->create(['nombre' => 'Laguna Esmeralda']), '2026-03-10', valoracion: 4);
@@ -201,6 +155,7 @@ class GenerarReportePeriodicoTest extends TestCase
         $this->assertStringContainsString('Reservas realizadas', $csv);
         $this->assertStringContainsString('Ana', $csv);
         $this->assertStringContainsString('Laguna Esmeralda', $csv);
+        $this->assertStringNotContainsString('conformidad', $csv);
     }
 
     // ---------- Alternativos ----------

@@ -17,6 +17,18 @@ export function Estrellas({ valor, className = 'h-4 w-4' }) {
     );
 }
 
+// Promedio de 1 a 5, con un decimal y en estrellas (null: todavía no hay valoraciones)
+export function Promedio({ valor }) {
+    if (valor === null || valor === undefined) return <span className="text-gray-500">Sin calificaciones</span>;
+
+    return (
+        <span className="flex flex-wrap items-center gap-2">
+            <span className="tabular-nums">{Number(valor).toFixed(1)} / 5</span>
+            <Estrellas valor={Math.round(valor)} />
+        </span>
+    );
+}
+
 const aspectos = [
     { clave: 'salida', titulo: 'Salida' },
     { clave: 'paquete', titulo: 'Paquete' },

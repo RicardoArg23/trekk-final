@@ -1,6 +1,6 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import EstadoBadge from '@/Components/EstadoBadge';
-import Calificacion, { Estrellas } from '@/Components/Trekk/Calificacion';
+import Calificacion, { Promedio } from '@/Components/Trekk/Calificacion';
 import { IconoVolver } from '@/Components/Trekk/Iconos';
 import { formatearFecha } from '@/Components/Trekk/fechas';
 import { Head, Link } from '@inertiajs/react';
@@ -146,18 +146,6 @@ function TarjetaReserva({ reserva }) {
                 </table>
             </div>
         </article>
-    );
-}
-
-// Promedio de 1 a 5, con un decimal y en estrellas
-function Promedio({ valor }) {
-    if (valor === null) return <span className="text-gray-500">Sin calificaciones</span>;
-
-    return (
-        <span className="flex flex-wrap items-center gap-2">
-            <span className="tabular-nums">{Number(valor).toFixed(1)} / 5</span>
-            <Estrellas valor={Math.round(valor)} />
-        </span>
     );
 }
 

@@ -735,6 +735,52 @@ class SalidaProgramada extends Model
         ];
     }
 
+    // ========== CU 27 - REPORTE DE VALORACIONES (POR SALIDA) ==========
+
+    /** CU 27 (Valoraciones): salidas finalizadas, de la más reciente a la más antigua, para elegir una. */
+    public static function listarFinalizadas(): Collection
+    {
+        return self::where('estado', self::ESTADO_FINALIZADA)
+            ->with('excursion')
+            ->orderByDesc('fecha_inicio')
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (self $salida) => [
+                'id' => $salida->id,
+                'excursion_id' => $salida->excursion_id,
+                'excursion' => $salida->excursion->nombre,
+                'fecha_inicio' => $salida->fecha_inicio->format('Y-m-d'),
+            ]);
+    }
+
+    /** Cantidad de reservas "Realizada" de la salida. */
+    public function cantidadDeReservasRealizadas(): int
+    {
+        return Reserva::where('estado', Reserva::ESTADO_REALIZADA)
+            ->whereHas('paquete', fn ($paquete) => $paquete->where('salida_programada_id', $this->id))
+            ->count();
+    }
+
+    /**
+     * CU 27 (Valoraciones, por salida): guía y asistentes, promedio de la salida y del paquete
+     * (CU 20), distribución de 1 a 5 estrellas y todas las valoraciones con el cliente, de la
+     * más reciente a la más antigua. Sirve para evaluar al guía.
+     */
+    public function reporteDeValoraciones(): array
+    {
+        $this->load(['excursion', 'empleados', 'equipoPrestado'])->loadCount('paquetes');
+        $conformidades = Conformidad::deSalidasFinalizadas(fn ($salida) => $salida->whereKey($this->id));
+
+        return [
+            'salida' => $this->getDatos(),
+            'resumen' => [
+                ...Conformidad::resumir($conformidades),
+                'realizadas' => $this->cantidadDeReservasRealizadas(),
+            ],
+            'valoraciones' => $conformidades->map(fn (Conformidad $conformidad) => $conformidad->datosParaReporte())->values(),
+        ];
+    }
+
     /** Devuelve a los convenios las camas que ocupaban las reservas, agrupadas por paquete con refugio. */
     private function liberarCamas(Collection $reservas): void
     {

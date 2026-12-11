@@ -64,7 +64,7 @@ const accesosAdministrativo = [
     {
         Icono: IconoGrafico,
         titulo: 'Reportes',
-        texto: 'Generá el reporte periódico de reservas realizadas.',
+        texto: 'Reportes por período y valoraciones de las salidas finalizadas.',
         ruta: 'admin.reportes.index',
     },
 ];

@@ -336,4 +336,54 @@ class Excursion extends Model
     {
         $this->salidasProgramadas()->save($salida);
     }
+
+    // ========== CU 27 - REPORTE DE VALORACIONES (POR EXCURSIÓN) ==========
+
+    /** CU 27 (Valoraciones): excursiones con alguna salida finalizada, para elegir una. */
+    public static function listarConSalidasFinalizadas(): Collection
+    {
+        return self::whereHas('salidasProgramadas', fn ($salida) => $salida->where('estado', SalidaProgramada::ESTADO_FINALIZADA))
+            ->orderBy('nombre')
+            ->get(['id', 'nombre'])
+            ->map(fn (self $excursion) => ['id' => $excursion->id, 'nombre' => $excursion->nombre]);
+    }
+
+    /**
+     * CU 27 (Valoraciones, por excursión): promedio de la salida y del paquete (CU 20), cantidad
+     * de valoraciones y distribución de 1 a 5 estrellas, sobre todas sus salidas finalizadas.
+     * Además, cada salida finalizada (de la más reciente a la más antigua) con su guía, sus
+     * promedios y cuántas valoraciones tiene.
+     */
+    public function reporteDeValoraciones(): array
+    {
+        $conformidades = Conformidad::deSalidasFinalizadas(fn ($salida) => $salida->where('excursion_id', $this->id));
+        $porSalida = $conformidades->groupBy(fn (Conformidad $conformidad) => $conformidad->reserva->paquete->salida_programada_id);
+
+        $salidas = $this->salidasProgramadas()
+            ->where('estado', SalidaProgramada::ESTADO_FINALIZADA)
+            ->with(['excursion', 'empleados', 'equipoPrestado'])
+            ->orderByDesc('fecha_inicio')
+            ->orderByDesc('id')
+            ->get()
+            ->map(function (SalidaProgramada $salida) use ($porSalida) {
+                $resumen = Conformidad::resumir($porSalida->get($salida->id, collect()));
+
+                return [
+                    'id' => $salida->id,
+                    'fecha_inicio' => $salida->fecha_inicio->format('Y-m-d'),
+                    'fecha_fin' => $salida->fecha_fin->format('Y-m-d'),
+                    'guia' => $salida->getDatos()['guia'],
+                    'promedio_salida' => $resumen['promedio_salida'],
+                    'promedio_paquete' => $resumen['promedio_paquete'],
+                    'valoraciones' => $resumen['valoraciones'],
+                    'realizadas' => $salida->cantidadDeReservasRealizadas(),
+                ];
+            });
+
+        return [
+            'excursion' => ['id' => $this->id, 'nombre' => $this->nombre],
+            'resumen' => Conformidad::resumir($conformidades),
+            'salidas' => $salidas->values(),
+        ];
+    }
 }

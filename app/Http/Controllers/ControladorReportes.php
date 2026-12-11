@@ -3,7 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\GenerarReportePeriodicoRequest;
+use App\Models\Excursion;
 use App\Models\Reserva;
+use App\Models\SalidaProgramada;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Database\Eloquent\Collection;
 use Inertia\Inertia;
@@ -11,7 +14,10 @@ use Inertia\Response as InertiaResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * CU 27 - Generar reporte periódico (solo Administrativo).
+ * CU 27 - Generar reporte periódico (solo Administrativo), en dos pestañas:
+ *  - "Por período": clientes frecuentes y actividades frecuentes (RN-01 a RN-03).
+ *  - "Valoraciones": la conformidad (RN-04), sin período, por excursión o por salida,
+ *    con la valoración de la salida y la del paquete (CU 20).
  */
 class ControladorReportes extends Controller
 {
@@ -32,7 +38,8 @@ class ControladorReportes extends Controller
 
     /**
      * CU 27 - pasos 3 a 9. DS: generarReportePeriodico(fechaInicio, fechaFin)
-     *     -> clientesFrecuentes, actividadesFrecuentes, conformidad.
+     *     -> clientesFrecuentes, actividadesFrecuentes.
+     * La conformidad se consulta en la pestaña Valoraciones (reporteDeValoraciones).
      * Las fechas ya llegan validadas (3.1 y 3.2, GenerarReportePeriodicoRequest).
      */
     public function generarReportePeriodico(GenerarReportePeriodicoRequest $request): InertiaResponse
@@ -78,18 +85,136 @@ class ControladorReportes extends Controller
                 fputcsv($archivo, [$actividad['excursion'], $actividad['participantes']]);
             }
 
-            fputcsv($archivo, []);
-            fputcsv($archivo, ['Reporte de conformidad']);
-            fputcsv($archivo, ['Excursión', 'Valoración promedio de la salida', 'Cantidad de valoraciones', 'Comentarios sobre la salida']);
-            foreach ($reporte['conformidad'] as $conformidad) {
-                fputcsv($archivo, [
-                    $conformidad['excursion'],
-                    $conformidad['valoracion_promedio'],
-                    $conformidad['valoraciones'],
-                    implode(' | ', array_column($conformidad['comentarios'], 'comentario')),
-                ]);
-            }
+            fclose($archivo);
+        }, $nombre, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
 
+    // ========== PESTAÑA VALORACIONES (RN-04, CU 20) ==========
+
+    /**
+     * CU 27 - Valoraciones. Sin período: el Administrativo elige una excursión (promedios,
+     * distribución y sus salidas finalizadas) o una salida finalizada (guía, asistentes,
+     * promedios y todas las valoraciones con el cliente).
+     */
+    public function reporteDeValoraciones(Request $request): InertiaResponse
+    {
+        $seleccion = $this->seleccionDeValoraciones($request);
+
+        return Inertia::render('Admin/Reportes/Valoraciones', [
+            'vista' => $seleccion['vista'],
+            'excursiones' => Excursion::listarConSalidasFinalizadas(),
+            'salidas' => SalidaProgramada::listarFinalizadas(),
+            'seleccion' => [
+                'excursion' => $seleccion['excursion']?->id,
+                'salida' => $seleccion['salida']?->id,
+            ],
+            'reporteExcursion' => $seleccion['excursion']?->reporteDeValoraciones(),
+            'reporteSalida' => $seleccion['salida']?->reporteDeValoraciones(),
+            'error' => $seleccion['error'],
+        ]);
+    }
+
+    /** CU 27 - Valoraciones, paso 10: exporta en CSV el reporte de la excursión o de la salida elegida. */
+    public function exportarValoraciones(Request $request): StreamedResponse|RedirectResponse
+    {
+        $seleccion = $this->seleccionDeValoraciones($request);
+
+        if ($seleccion['excursion']) {
+            $reporte = $seleccion['excursion']->reporteDeValoraciones();
+
+            return $this->descargarCsv("valoraciones-excursion-{$reporte['excursion']['id']}.csv", [
+                ['Valoraciones de la excursión', $reporte['excursion']['nombre']],
+                ...$this->filasDeResumen($reporte['resumen']),
+                [],
+                ['Salidas finalizadas'],
+                ['Fecha de inicio', 'Fecha de fin', 'Guía', 'Promedio de la salida', 'Promedio del paquete', 'Valoraciones', 'Reservas realizadas'],
+                ...collect($reporte['salidas'])->map(fn (array $salida) => [
+                    $salida['fecha_inicio'], $salida['fecha_fin'], $salida['guia'],
+                    $salida['promedio_salida'], $salida['promedio_paquete'], $salida['valoraciones'], $salida['realizadas'],
+                ]),
+            ]);
+        }
+
+        if ($seleccion['salida']) {
+            $reporte = $seleccion['salida']->reporteDeValoraciones();
+            $salida = $reporte['salida'];
+
+            return $this->descargarCsv("valoraciones-salida-{$salida['id']}.csv", [
+                ['Valoraciones de la salida', $salida['excursion'], $salida['fecha_inicio'], $salida['fecha_fin']],
+                ['Guía', $salida['guia']],
+                ['Asistentes', collect($salida['asistentes'])->implode(', ')],
+                ['Reservas realizadas', $reporte['resumen']['realizadas']],
+                ...$this->filasDeResumen($reporte['resumen']),
+                [],
+                ['Valoraciones'],
+                ['Fecha', 'Cliente', 'Paquete', 'Valoración de la salida', 'Comentario sobre la salida', 'Valoración del paquete', 'Comentario sobre el paquete'],
+                ...collect($reporte['valoraciones'])->map(fn (array $valoracion) => [
+                    $valoracion['fecha'], $valoracion['cliente'], $valoracion['paquete'],
+                    $valoracion['valoracion_salida'], $valoracion['comentario_salida'],
+                    $valoracion['valoracion_paquete'], $valoracion['comentario_paquete'],
+                ]),
+            ]);
+        }
+
+        return redirect()->route('admin.reportes.valoraciones', ['vista' => $seleccion['vista']])
+            ->with('error', $seleccion['error'] ?? 'Elegí una excursión o una salida para exportar sus valoraciones.');
+    }
+
+    /**
+     * Lee de la URL qué se consulta: vista "excursion" (por defecto) o "salida", y el id elegido.
+     * Solo se aceptan excursiones con alguna salida finalizada y salidas finalizadas.
+     *
+     * @return array{vista: string, excursion: ?Excursion, salida: ?SalidaProgramada, error: ?string}
+     */
+    private function seleccionDeValoraciones(Request $request): array
+    {
+        $vista = $request->query('vista') === 'salida' ? 'salida' : 'excursion';
+        $id = $request->query($vista);
+        $seleccion = ['vista' => $vista, 'excursion' => null, 'salida' => null, 'error' => null];
+
+        if (blank($id)) {
+            return $seleccion;
+        }
+
+        if ($vista === 'excursion') {
+            $seleccion['excursion'] = Excursion::whereKey($id)
+                ->whereHas('salidasProgramadas', fn ($salida) => $salida->where('estado', SalidaProgramada::ESTADO_FINALIZADA))
+                ->first();
+            $seleccion['error'] = $seleccion['excursion'] ? null : 'La excursión elegida no tiene salidas finalizadas.';
+        } else {
+            $seleccion['salida'] = SalidaProgramada::whereKey($id)->where('estado', SalidaProgramada::ESTADO_FINALIZADA)->first();
+            $seleccion['error'] = $seleccion['salida'] ? null : 'La salida elegida no existe o no está finalizada.';
+        }
+
+        return $seleccion;
+    }
+
+    /** Filas del CSV con los promedios y la distribución de 1 a 5 estrellas (salida y paquete). */
+    private function filasDeResumen(array $resumen): array
+    {
+        return [
+            ['Promedio de la salida', $resumen['promedio_salida']],
+            ['Promedio del paquete', $resumen['promedio_paquete']],
+            ['Cantidad de valoraciones', $resumen['valoraciones']],
+            [],
+            ['Estrellas', 'Salida', 'Paquete'],
+            ...collect($resumen['distribucion_salida'])->keys()->sortDesc()->map(fn (int $estrellas) => [
+                $estrellas, $resumen['distribucion_salida'][$estrellas], $resumen['distribucion_paquete'][$estrellas],
+            ]),
+        ];
+    }
+
+    /** Descarga un CSV con esas filas (con BOM, así Excel muestra bien los acentos). */
+    private function descargarCsv(string $nombre, iterable $filas): StreamedResponse
+    {
+        return response()->streamDownload(function () use ($filas): void {
+            $archivo = fopen('php://output', 'w');
+            fwrite($archivo, "\xEF\xBB\xBF");
+            foreach ($filas as $fila) {
+                fputcsv($archivo, $fila);
+            }
             fclose($archivo);
         }, $nombre, [
             'Content-Type' => 'text/csv; charset=UTF-8',
@@ -97,7 +222,7 @@ class ControladorReportes extends Controller
     }
 
     /**
-     * DS CU 27 pasos 2 a 16: listarRealizadas(fechaInicio, fechaFin) y los tres reportes.
+     * DS CU 27 pasos 2 a 11: listarRealizadas(fechaInicio, fechaFin), clientes y actividades frecuentes.
      */
     private function calcularReporte(string $fechaInicio, string $fechaFin): array
     {
@@ -107,7 +232,6 @@ class ControladorReportes extends Controller
             'periodo' => ['desde' => $fechaInicio, 'hasta' => $fechaFin],
             'clientes_frecuentes' => $this->calcularClientesFrecuentes($reservas),
             'actividades_frecuentes' => $this->calcularActividadesFrecuentes($reservas),
-            'conformidad' => $this->calcularConformidad($reservas),
             'total_reservas' => $reservas->count(),
         ];
     }
@@ -149,44 +273,6 @@ class ControladorReportes extends Controller
                 'participantes' => $reservasDeLaExcursion->sum(fn (Reserva $reserva) => $reserva->getCantidadParticipantes()),
             ])
             ->sortByDesc('participantes')
-            ->values()
-            ->all();
-    }
-
-    /**
-     * DS CU 27 pasos 12 a 16: calcularConformidad(reservas) -> loop getExcursion() y getConformidad().
-     * RN-04: por excursión, valoración promedio (1 a 5), cantidad de valoraciones y comentarios,
-     * de mayor a menor promedio. Solo cuentan las reservas con conformidad registrada (CU 20).
-     * Desde que la conformidad califica salida y paquete por separado, el reporte usa la
-     * valoración y el comentario de la salida.
-     * Los comentarios van del más reciente al más antiguo (la pantalla muestra los últimos;
-     * el CSV, todos).
-     */
-    private function calcularConformidad(Collection $reservas): array
-    {
-        return $reservas
-            ->filter(fn (Reserva $reserva) => $reserva->getConformidad() !== null)
-            ->groupBy(fn (Reserva $reserva) => $reserva->getExcursion()->id)
-            ->map(fn (Collection $reservasDeLaExcursion) => [
-                'excursion' => $reservasDeLaExcursion->first()->getExcursion()->nombre,
-                'valoracion_promedio' => round(
-                    $reservasDeLaExcursion->avg(fn (Reserva $reserva) => $reserva->getConformidad()->valoracion_salida), 2),
-                'valoraciones' => $reservasDeLaExcursion->count(),
-                'comentarios' => $reservasDeLaExcursion
-                    ->filter(fn (Reserva $reserva) => filled($reserva->getConformidad()->comentario_salida))
-                    ->sortByDesc(fn (Reserva $reserva) => [
-                        $reserva->getConformidad()->created_at?->getTimestamp() ?? 0,
-                        $reserva->getConformidad()->id,
-                    ])
-                    ->map(fn (Reserva $reserva) => [
-                        'cliente' => $reserva->getCliente()->nombre.' '.$reserva->getCliente()->apellido,
-                        'valoracion' => (int) $reserva->getConformidad()->valoracion_salida,
-                        'comentario' => $reserva->getConformidad()->comentario_salida,
-                    ])
-                    ->values()
-                    ->all(),
-            ])
-            ->sortByDesc('valoracion_promedio')
             ->values()
             ->all();
     }

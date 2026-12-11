@@ -166,6 +166,11 @@ Route::middleware('auth')->group(function () {
             ->name('admin.reportes.generar');
         Route::get('/admin/reportes/periodico/exportar', [ControladorReportes::class, 'exportarReporte'])
             ->name('admin.reportes.exportar');
+        // CU 27 - pestaña Valoraciones (por excursión o por salida, sin período)
+        Route::get('/admin/reportes/valoraciones', [ControladorReportes::class, 'reporteDeValoraciones'])
+            ->name('admin.reportes.valoraciones');
+        Route::get('/admin/reportes/valoraciones/exportar', [ControladorReportes::class, 'exportarValoraciones'])
+            ->name('admin.reportes.valoraciones.exportar');
     });
 });
 

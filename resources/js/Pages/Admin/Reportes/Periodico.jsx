@@ -1,9 +1,11 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, useForm } from '@inertiajs/react';
 import CampoFecha from '@/Components/Trekk/CampoFecha';
+import PestanasReportes from '@/Components/Trekk/PestanasReportes';
 import { formatearFecha } from '@/Components/Trekk/fechas';
 
-// CU 27 - Generar reporte periódico (RN-01 a RN-04)
+// CU 27 - Generar reporte periódico, pestaña "Por período" (RN-01 a RN-03).
+// La conformidad (RN-04) está en la pestaña Valoraciones.
 
 // dd/mm/aaaa
 const formatFecha = formatearFecha;
@@ -14,9 +16,6 @@ const hoy = () => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
-
-// Conformidad: cuántos comentarios se muestran por excursión (los más recientes)
-const COMENTARIOS_VISIBLES = 3;
 
 const botonSecundario =
     'inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-trekk-tarjeta px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100';
@@ -46,17 +45,18 @@ export default function Periodico({ reporte = null, periodo = null, error = null
 
     return (
         <AuthenticatedLayout>
-            <Head title="Generar reporte periódico" />
+            <Head title="Reportes · Por período" />
 
             <main className="mx-auto max-w-5xl px-4 py-12">
-                <div className="flex flex-col gap-2 pb-8">
+                <div className="flex flex-col gap-2 pb-6">
                     <p className="text-xs font-semibold uppercase tracking-widest text-trekk-acento">Administración</p>
-                    <h1 className="font-display text-3xl font-semibold text-trekk-texto md:text-4xl">Generar reporte periódico</h1>
+                    <h1 className="font-display text-3xl font-semibold text-trekk-texto md:text-4xl">Reportes</h1>
                     <p className="max-w-2xl text-gray-500">
-                        Clientes frecuentes, actividades frecuentes y conformidad, sobre las reservas realizadas en el
-                        período.
+                        Clientes frecuentes y actividades más vendidas, sobre las reservas realizadas en el período.
                     </p>
                 </div>
+
+                <PestanasReportes />
 
                 <form
                     onSubmit={generar}
@@ -148,54 +148,6 @@ export default function Periodico({ reporte = null, periodo = null, error = null
                             </Tabla>
                         </section>
 
-                        {/* Paso 8 - RN-04 */}
-                        <section className="flex flex-col gap-3">
-                            <h2 className="font-display text-xl font-semibold text-trekk-texto">Conformidad</h2>
-                            {reporte.conformidad.length === 0 ? (
-                                <p className="rounded-xl border border-dashed border-gray-300 p-6 text-center text-gray-500">
-                                    No hay valoraciones registradas en el período.
-                                </p>
-                            ) : (
-                                // CU 20: por ahora el reporte usa la valoración y el comentario de la salida
-                                <Tabla encabezados={['Excursión', 'Valoración promedio de la salida', 'Valoraciones', 'Comentarios sobre la salida']}>
-                                    {reporte.conformidad.map((c) => (
-                                        <tr key={c.excursion}>
-                                            <td className="font-medium">{c.excursion}</td>
-                                            <td className="whitespace-nowrap tabular-nums">
-                                                <span className="inline-flex items-center gap-1">
-                                                    <IconoEstrella /> {Number(c.valoracion_promedio).toFixed(1)} / 5
-                                                </span>
-                                            </td>
-                                            <td className="tabular-nums">{c.valoraciones}</td>
-                                            <td className="text-gray-500">
-                                                {c.comentarios.length ? (
-                                                    // Solo los últimos comentarios (vienen del más reciente al más antiguo); el CSV trae todos
-                                                    <ul className="flex flex-col gap-1">
-                                                        {c.comentarios.slice(0, COMENTARIOS_VISIBLES).map((comentario, i) => (
-                                                            <li key={i}>
-                                                                “{comentario.comentario}”{' '}
-                                                                <span className="text-xs text-gray-500">— {comentario.cliente}</span>
-                                                            </li>
-                                                        ))}
-                                                        {c.comentarios.length > COMENTARIOS_VISIBLES && (
-                                                            <li className="text-xs text-gray-500">
-                                                                y {c.comentarios.length - COMENTARIOS_VISIBLES}{' '}
-                                                                {c.comentarios.length - COMENTARIOS_VISIBLES === 1
-                                                                    ? 'comentario más'
-                                                                    : 'comentarios más'}{' '}
-                                                                (están todos en el CSV)
-                                                            </li>
-                                                        )}
-                                                    </ul>
-                                                ) : (
-                                                    '—'
-                                                )}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </Tabla>
-                            )}
-                        </section>
                     </div>
                 )}
             </main>
@@ -222,10 +174,3 @@ function Tabla({ encabezados, children }) {
     );
 }
 
-function IconoEstrella() {
-    return (
-        <svg aria-hidden viewBox="0 0 24 24" className="size-3.5 fill-orange-500 text-trekk-acento">
-            <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-        </svg>
-    );
-}
