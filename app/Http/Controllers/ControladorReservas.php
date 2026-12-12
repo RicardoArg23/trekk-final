@@ -259,6 +259,12 @@ class ControladorReservas extends Controller
                     CertificadoMedico::ESTADO_INVALIDO,
                     'El certificado no cubre el período de la salida programada.',
                 );
+
+                // Verificado en el punto de encuentro (después del límite): el participante no es apto
+                if ($reserva->pasoElLimiteDeVerificacion()) {
+                    return $this->cancelarPorCertificadoInvalidoEnSalida($reserva, $certificado, $notificador);
+                }
+
                 // RF Notificar eventualidades: motivo de invalidez
                 $notificador->notificarCertificadoInvalido($certificado);
 
@@ -296,19 +302,45 @@ class ControladorReservas extends Controller
         $certificado = $this->certificadoQueAdmiteVerificacion($reserva, $dniParticipante);
         $motivo = CertificadoMedico::validarMotivoInvalidez($request->all())['motivo'];
 
-        $certificado->setEstado(CertificadoMedico::ESTADO_INVALIDO, $motivo);
-        // RF Notificar eventualidades: motivo de invalidez
-        $notificador->notificarCertificadoInvalido($certificado);
+        $mensaje = DB::transaction(function () use ($reserva, $certificado, $motivo, $notificador) {
+            $certificado->setEstado(CertificadoMedico::ESTADO_INVALIDO, $motivo);
+
+            // Verificado en el punto de encuentro (después del límite): el participante no es apto
+            if ($reserva->pasoElLimiteDeVerificacion()) {
+                return $this->cancelarPorCertificadoInvalidoEnSalida($reserva, $certificado, $notificador);
+            }
+
+            // RF Notificar eventualidades: motivo de invalidez
+            $notificador->notificarCertificadoInvalido($certificado);
+
+            return 'El certificado fue marcado como inválido. El requisito médico sigue pendiente.';
+        });
 
         return response()->json([
-            'mensaje' => 'El certificado fue marcado como inválido. El requisito médico sigue pendiente.',
+            'mensaje' => $mensaje,
             'estado' => $certificado->estado,
         ]);
     }
 
     /**
+     * El certificado se verificó después del límite de 12 horas (en el punto de encuentro) y
+     * resultó inválido: el participante no es apto, así que la reserva se cancela con el motivo
+     * y se le avisa al cliente (el aviso de cancelación ya incluye el motivo de invalidez).
+     */
+    private function cancelarPorCertificadoInvalidoEnSalida(Reserva $reserva, CertificadoMedico $certificado, Notificador $notificador): string
+    {
+        $reserva->cancelarPorCertificadoInvalidoEnSalida($certificado);
+        // RF Notificar eventualidades: motivo de la cancelación, sin reintegro
+        $notificador->notificarCancelacion($reserva, ReservaCancelada::ORIGEN_RESERVA);
+
+        return 'El certificado quedó inválido. Como ya pasó el límite de verificación, el participante no es apto: '
+            .'la reserva quedó cancelada y se le avisó al cliente.';
+    }
+
+    /**
      * CU 19 - Precondición: el certificado del participante está "Pendiente de verificación",
-     * la reserva está "Pendiente" y faltan más de 12 horas para la salida (RN-02).
+     * la reserva está "Pendiente" y faltan más de 12 horas para la salida (RN-02) o, si no se
+     * llegó a verificar a tiempo, todavía no terminó la salida (se verifica en el punto de encuentro).
      * La reserva ya llega buscada por su id (buscarReserva) gracias al route model binding.
      */
     private function certificadoQueAdmiteVerificacion(Reserva $reserva, string $dniParticipante): CertificadoMedico
@@ -723,8 +755,11 @@ class ControladorReservas extends Controller
     /**
      * RF-17. Lo ejecuta el sistema cada minuto (comando reservas:cancelar-vencidas, routes/console.php).
      *  - Reservas "En curso" vencidas (CU 14, RN-04 / *a): se liberan los recursos retenidos y se descartan.
-     *  - Reservas "Pendiente" con la seña vencida o con el requisito médico pendiente al llegar la fecha
-     *    límite de verificación: pasan a "Cancelada" y se liberan el cupo, las camas y el equipamiento.
+     *  - Reservas "Pendiente" con la seña vencida o a las que les falta algún certificado médico al
+     *    llegar la fecha límite de verificación: pasan a "Cancelada" y se liberan el cupo, las camas
+     *    y el equipamiento.
+     *  - Reservas cuyo único faltante es un certificado "Pendiente de verificación": no se cancelan;
+     *    se le avisa al cliente (una sola vez) que se verifica en el punto de encuentro.
      * Devuelve cuántas reservas canceló.
      */
     public function cancelarReservasAutomaticamente(Notificador $notificador): int
@@ -743,7 +778,33 @@ class ControladorReservas extends Controller
             }
         }
 
+        // Después de cancelar, así no se avisa a una reserva que se acaba de cancelar
+        foreach (Reserva::candidatasAAvisoDeVerificacionEnSalida() as $reserva) {
+            $this->procesarSinFrenar(fn () => $this->avisarVerificacionEnSalida($reserva, $notificador));
+        }
+
         return $canceladas;
+    }
+
+    /**
+     * El certificado se cargó a tiempo pero no se llegó a verificar: la reserva no se cancela y
+     * se le avisa al cliente que lo lleve al punto de encuentro. Se vuelve a leer bloqueada, así
+     * el aviso sale una sola vez por reserva.
+     */
+    private function avisarVerificacionEnSalida(Reserva $reserva, Notificador $notificador): bool
+    {
+        return DB::transaction(function () use ($reserva, $notificador) {
+            $reserva = Reserva::lockForUpdate()->find($reserva->id);
+
+            if (! $reserva || $reserva->fecha_hora_aviso_verificacion_en_salida || ! $reserva->verificaCertificadosEnLaSalida()) {
+                return false;
+            }
+
+            $reserva->registrarAvisoDeVerificacionEnSalida();
+            $notificador->notificarVerificacionEnSalida($reserva);
+
+            return true;
+        });
     }
 
     /** RF-17. Una falla en una reserva se registra y no frena a las demás. */

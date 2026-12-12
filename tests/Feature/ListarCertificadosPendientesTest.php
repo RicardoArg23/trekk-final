@@ -124,14 +124,42 @@ class ListarCertificadosPendientesTest extends TestCase
         $this->assertSame(['30000001', '30000009', '30000002', '30000003'], $this->dnis());
     }
 
-    public function test_se_mantiene_la_regla_de_cuales_certificados_aparecen(): void
+    public function test_regla_de_cuales_certificados_aparecen(): void
     {
-        // Ya verificado, de una reserva confirmada, y de una salida a menos de 12 horas
+        // No aparecen: ya verificado, de una reserva confirmada, y de una salida que ya terminó
         $this->certificadoPendiente($this->tronadorEn5Dias, '40000001', estadoCertificado: CertificadoMedico::ESTADO_VALIDO);
         $this->certificadoPendiente($this->tronadorEn5Dias, '40000002', estadoReserva: Reserva::ESTADO_CONFIRMADA);
+        $this->certificadoPendiente($this->salida($this->tronador, '2026-12-08', '08:00'), '40000004');
+        // Sí aparece, y primero: salida a menos de 12 horas, se verifica en el punto de encuentro (corrección 3)
         $this->certificadoPendiente($this->salida($this->tronador, '2026-12-09', '20:00'), '40000003');
 
-        $this->assertSame(['30000001', '30000002', '30000003'], $this->dnis());
+        $this->assertSame(['40000003', '30000001', '30000002', '30000003'], $this->dnis());
+    }
+
+    public function test_los_que_pasaron_el_limite_van_primero_con_la_etiqueta_verificar_en_salida(): void
+    {
+        // Sale en 10 horas y otra que empezó hoy temprano y termina mañana: las dos pasaron el límite
+        $this->certificadoPendiente($this->salida($this->tronador, '2026-12-09', '20:00'), '40000003');
+        $enCurso = SalidaProgramada::factory()->create([
+            'excursion_id' => $this->lanin->id,
+            'fecha_inicio' => '2026-12-09',
+            'fecha_fin' => '2026-12-10',
+            'hora_de_salida' => '07:00',
+            'estado' => SalidaProgramada::ESTADO_PROGRAMADA,
+        ]);
+        $this->certificadoPendiente($enCurso, '40000005');
+
+        $this->listar()
+            ->assertInertia(fn (Pagina $pagina) => $pagina
+                ->where('certificados.0.participante.dni', '40000005')
+                ->where('certificados.0.verificar_en_salida', true)
+                ->where('certificados.1.participante.dni', '40000003')
+                ->where('certificados.1.verificar_en_salida', true)
+                ->where('certificados.2.participante.dni', '30000001')
+                ->where('certificados.2.verificar_en_salida', false));
+
+        // Los filtros de la corrección 2 siguen andando con ellos
+        $this->assertSame(['40000003', '30000002'], $this->dnis(['excursion' => $this->tronador->id]));
     }
 
     // ---------- Filtros ----------

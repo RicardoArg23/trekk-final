@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\CertificadoMedico;
 use App\Models\Reserva;
 use App\Models\SalidaProgramada;
+use App\Notifications\CertificadoAVerificarEnSalida;
 use App\Notifications\CertificadoInvalido;
 use App\Notifications\NotificacionAlCliente;
 use App\Notifications\RecordatorioSalida;
@@ -60,6 +61,15 @@ class Notificador
     public function notificarCertificadoInvalido(CertificadoMedico $certificado): void
     {
         $this->enviar(new CertificadoInvalido($certificado));
+    }
+
+    /**
+     * Certificado cargado a tiempo pero sin verificar al llegar el límite: el lugar está asegurado
+     * y se verifica en el punto de encuentro (RF-17). Uno solo por reserva.
+     */
+    public function notificarVerificacionEnSalida(Reserva $reserva): void
+    {
+        $this->enviar(new CertificadoAVerificarEnSalida($reserva));
     }
 
     private function enviar(NotificacionAlCliente $notificacion): void

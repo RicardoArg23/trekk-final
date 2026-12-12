@@ -47,8 +47,9 @@ class CertificadoMedico extends Model
 
     /**
      * CU 18: certificados "Pendiente de verificación" de reservas que todavía admiten la
-     * verificación (CU 19 - precondición). Ordenados por el inicio de la salida, de la más
-     * próxima a la más lejana, para priorizar las que salen antes.
+     * verificación (CU 19 - precondición). Primero los que ya pasaron el límite de 12 horas
+     * ("Verificar en salida": se verifican en el punto de encuentro); después, por el inicio de
+     * la salida, de la más próxima a la más lejana, para priorizar las que salen antes.
      */
     public static function listarPendientes(): EloquentCollection
     {
@@ -57,6 +58,7 @@ class CertificadoMedico extends Model
             ->get()
             ->filter(fn (self $certificado) => $certificado->participante->reserva?->admiteVerificacionDeCertificados())
             ->sortBy([
+                fn (self $a, self $b) => $b->seVerificaEnLaSalida() <=> $a->seVerificaEnLaSalida(),
                 fn (self $a, self $b) => $a->inicioDeLaSalida() <=> $b->inicioDeLaSalida(),
                 fn (self $a, self $b) => $a->participante->reserva_id <=> $b->participante->reserva_id,
                 fn (self $a, self $b) => $a->participante->apellido <=> $b->participante->apellido,
@@ -94,6 +96,12 @@ class CertificadoMedico extends Model
         return $salida->fecha_inicio->toDateString() . ' ' . $salida->hora_de_salida->format('H:i');
     }
 
+    /** Pasó el límite de verificación (12 horas antes): se verifica en el punto de encuentro. */
+    public function seVerificaEnLaSalida(): bool
+    {
+        return $this->participante->reserva->pasoElLimiteDeVerificacion();
+    }
+
     /** CU 18: fila del listado. */
     public function datosParaListado(): array
     {
@@ -102,6 +110,8 @@ class CertificadoMedico extends Model
         return [
             'id' => $this->id,
             'participante' => $this->participante->only(['nombre', 'apellido', 'dni', 'reserva_id']),
+            // Etiqueta "Verificar en salida"
+            'verificar_en_salida' => $this->seVerificaEnLaSalida(),
             'salida' => [
                 'id' => $salida->id,
                 'excursion' => $salida->excursion->nombre,

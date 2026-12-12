@@ -360,11 +360,35 @@ class SalidaProgramada extends Model
         return $this->estado === self::ESTADO_FINALIZADA ? Reserva::ESTADO_REALIZADA : Reserva::ESTADO_CONFIRMADA;
     }
 
+    /**
+     * CU 21: reservas cuya nómina se lista. Las del estado de estadoDeReservasDeLaNomina() y,
+     * si la salida no finalizó, también las "Pendiente" cuyo único faltante es un certificado
+     * que no se llegó a verificar antes del límite (se verifica en el punto de encuentro).
+     */
+    public function reservasDeLaNomina(): Collection
+    {
+        $estado = $this->estadoDeReservasDeLaNomina();
+        $estados = $estado === Reserva::ESTADO_CONFIRMADA ? [$estado, Reserva::ESTADO_PENDIENTE] : [$estado];
+
+        return Reserva::whereHas('paquete', fn ($paquete) => $paquete->where('salida_programada_id', $this->id))
+            ->whereIn('estado', $estados)
+            ->get()
+            ->filter(fn (Reserva $reserva) => $reserva->estado === $estado || $reserva->verificaCertificadosEnLaSalida())
+            ->values();
+    }
+
     /** CU 21: aclaración de qué reservas incluye la nómina (pantalla y PDF). */
     public function descripcionDeLaNomina(): string
     {
-        return $this->estado === self::ESTADO_FINALIZADA
-            ? 'Salida finalizada: participantes de las reservas Realizadas.'
+        if ($this->estado === self::ESTADO_FINALIZADA) {
+            return 'Salida finalizada: participantes de las reservas Realizadas.';
+        }
+
+        $conVerificacionEnSalida = $this->reservasDeLaNomina()
+            ->contains(fn (Reserva $reserva) => $reserva->estado === Reserva::ESTADO_PENDIENTE);
+
+        return $conVerificacionEnSalida
+            ? 'Participantes de las reservas Confirmadas y de las Pendientes cuyo certificado médico se verifica en el punto de encuentro.'
             : 'Participantes de las reservas Confirmadas.';
     }
 
@@ -658,6 +682,8 @@ class SalidaProgramada extends Model
     /**
      * DS RF Finalizar: finalizar(). Todo o nada; si la salida ya no está "Programada" no hace nada.
      *  - La salida pasa a "Finalizada" y sus reservas "Confirmada" a "Realizada" (habilita el CU 20).
+     *    También pasan a "Realizada" las "Pendiente" con el pago completo cuyo único faltante es un
+     *    certificado "Pendiente de verificación" (se verificaba en el punto de encuentro).
      *  - Se liberan las camas de los convenios reservadas por las reservas activas.
      *  - El equipamiento incluido y el de alquiler se liberan solos: su stock disponible
      *    se calcula solo con salidas "Programada" (scopeSuperpuestasCon).
@@ -678,7 +704,8 @@ class SalidaProgramada extends Model
 
             $salida->liberarCamas($activas);
 
-            $activas->where('estado', Reserva::ESTADO_CONFIRMADA)
+            $activas->filter(fn (Reserva $reserva) => $reserva->estado === Reserva::ESTADO_CONFIRMADA
+                    || $reserva->verificaCertificadosEnLaSalida())
                 ->each(fn (Reserva $reserva) => $reserva->marcarRealizada());
 
             $salida->update(['estado' => self::ESTADO_FINALIZADA]);

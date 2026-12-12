@@ -16,7 +16,7 @@ const sumarDias = (iso, dias) => {
     return new Date(Date.UTC(anio, mes - 1, dia + dias)).toISOString().slice(0, 10);
 };
 
-// Búsqueda y orden del listado (por defecto, la salida más próxima primero)
+// Búsqueda y orden del listado (por defecto, primero los "Verificar en salida" y después la salida más próxima)
 const buscarEn = (c) => [
     c.participante.nombre,
     c.participante.apellido,
@@ -25,7 +25,10 @@ const buscarEn = (c) => [
     c.salida.excursion,
 ];
 const columnas = {
-    salida: { etiqueta: 'Fecha de la salida', valor: (c) => `${c.salida.fecha_inicio} ${c.salida.hora_de_salida}` },
+    salida: {
+        etiqueta: 'Fecha de la salida',
+        valor: (c) => `${c.verificar_en_salida ? 0 : 1} ${c.salida.fecha_inicio} ${c.salida.hora_de_salida}`,
+    },
     participante: { etiqueta: 'Participante', valor: (c) => `${c.participante.apellido} ${c.participante.nombre}` },
     dni: { etiqueta: 'DNI', valor: (c) => c.participante.dni },
     reserva: { etiqueta: 'Reserva', valor: (c) => c.participante.reserva_id },
@@ -95,6 +98,15 @@ export default function ListarPendientes({ auth, certificados, filtros, excursio
                                                         {formatearFecha(cert.salida.fecha_inicio)} · {cert.salida.hora_de_salida} h
                                                     </p>
                                                     <p className="text-xs text-gray-500">{cert.salida.excursion}</p>
+                                                    {/* Corrección 3: pasó el límite de 12 h, se verifica en el punto de encuentro */}
+                                                    {cert.verificar_en_salida && (
+                                                        <span
+                                                            title="No se llegó a verificar antes del límite: se verifica en el punto de encuentro, hasta el fin de la salida."
+                                                            className="mt-1 inline-block whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800"
+                                                        >
+                                                            Verificar en salida
+                                                        </span>
+                                                    )}
                                                 </td>
                                                 <td className="font-medium text-gray-900">
                                                     {cert.participante.nombre} {cert.participante.apellido}

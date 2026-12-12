@@ -72,7 +72,14 @@ export default function ParticipantesSalidaModal({ salida, onCerrar }) {
                                             R-{String(p.reserva_id).padStart(4, '0')}
                                         </td>
                                         <td>
-                                            <EstadoBadge valor={p.estado_requisito_medico ?? 'NO_REQUERIDO'} />
+                                            {p.verificar_en_punto_de_encuentro ? (
+                                                // Corrección 3: certificado cargado a tiempo, sin verificar al llegar el límite
+                                                <span className="inline-block rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+                                                    Certificado a verificar en el punto de encuentro
+                                                </span>
+                                            ) : (
+                                                <EstadoBadge valor={p.estado_requisito_medico ?? 'NO_REQUERIDO'} />
+                                            )}
                                         </td>
                                     </tr>
                                 ))}

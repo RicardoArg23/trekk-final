@@ -293,9 +293,19 @@ class VerificarCertificadoMedicoTest extends TestCase
 
     // ---------- Precondición ----------
 
-    public function test_rn02_no_se_verifica_si_faltan_12_horas_o_menos(): void
+    public function test_pasado_el_limite_de_12_horas_se_verifica_hasta_la_fecha_de_fin(): void
     {
+        // Corrección 3: no se llegó a verificar a tiempo; se verifica en el punto de encuentro
         $participante = $this->participanteConCertificado($this->reserva(now()->addHours(10)), '30111333');
+
+        $this->ingresarFecha($participante, now()->subDays(5)->toDateString())->assertOk();
+        $this->assertSame(CertificadoMedico::ESTADO_VALIDO, $participante->certificadoMedico()->first()->estado);
+    }
+
+    public function test_terminada_la_salida_ya_no_se_verifica(): void
+    {
+        // Empezó hace 4 días y terminó hace 2
+        $participante = $this->participanteConCertificado($this->reserva(now()->subDays(4)), '30111333');
 
         $this->ingresarFecha($participante, now()->subDays(5)->toDateString())->assertForbidden();
         $this->assertTrue($participante->certificadoMedico()->first()->estaPendienteDeVerificacion());

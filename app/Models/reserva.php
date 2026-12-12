@@ -29,11 +29,13 @@ class Reserva extends Model
         'situacion_de_pago',
         'importe_total',
         'motivo_cancelacion',
+        'fecha_hora_aviso_verificacion_en_salida',
     ];
 
     protected $casts = [
         'fecha_hora_registro' => 'datetime',
         'fecha_hora_vencimiento' => 'datetime',
+        'fecha_hora_aviso_verificacion_en_salida' => 'datetime',
         'importe_total' => 'decimal:2',
         'cantidad_participantes' => 'integer',
         'estado' => 'string',
@@ -219,14 +221,63 @@ class Reserva extends Model
         return $this->paquete->salidaProgramada;
     }
 
+    // CU 19 - RN-02: límite para verificar los certificados, en horas antes de la salida
+    public const HORAS_LIMITE_VERIFICACION = 12;
+
     /**
-     * CU 19 - Precondición. Solo se verifican certificados de reservas "Pendiente"
-     * y si faltan más de 12 horas para el inicio de la salida (RN-02).
+     * CU 19 - Precondición. Solo se verifican certificados de reservas "Pendiente": hasta
+     * 12 horas antes de la salida (RN-02) o, si el certificado se cargó a tiempo pero no se
+     * llegó a verificar, hasta la fecha de fin de la salida (se verifica en el punto de encuentro).
      */
     public function admiteVerificacionDeCertificados(): bool
     {
-        return $this->estado === self::ESTADO_PENDIENTE
-            && $this->faltanMasDeHorasParaLaSalida(12);
+        if ($this->estado !== self::ESTADO_PENDIENTE) {
+            return false;
+        }
+
+        if (! $this->pasoElLimiteDeVerificacion()) {
+            return true;
+        }
+
+        $salida = $this->getSalidaProgramada();
+
+        return $salida->estado === SalidaProgramada::ESTADO_PROGRAMADA
+            && now()->lte($salida->fecha_fin->copy()->endOfDay());
+    }
+
+    /** CU 19 - RN-02: ya faltan 12 horas o menos para la salida. */
+    public function pasoElLimiteDeVerificacion(): bool
+    {
+        return ! $this->faltanMasDeHorasParaLaSalida(self::HORAS_LIMITE_VERIFICACION);
+    }
+
+    /** Participantes con el requisito médico "Pendiente", con su certificado. */
+    public function participantesConRequisitoPendiente(): Collection
+    {
+        return $this->participantes()
+            ->where('estado_requisito_medico', Participante::REQUISITO_PENDIENTE)
+            ->with('certificadoMedico')
+            ->get();
+    }
+
+    /**
+     * El cliente cargó a tiempo los certificados pero el Administrativo no llegó a verificarlos
+     * antes del límite: la reserva "Pendiente", con el pago completo y pasado el límite, tiene
+     * como único faltante certificados "Pendiente de verificación". No se cancela (RF-17): el
+     * certificado se verifica en el punto de encuentro y la reserva va en la nómina.
+     */
+    public function verificaCertificadosEnLaSalida(): bool
+    {
+        if ($this->estado !== self::ESTADO_PENDIENTE
+            || $this->situacion_de_pago !== self::PAGO_COMPLETO
+            || ! $this->pasoElLimiteDeVerificacion()) {
+            return false;
+        }
+
+        $pendientes = $this->participantesConRequisitoPendiente();
+
+        return $pendientes->isNotEmpty()
+            && $pendientes->every(fn (Participante $participante) => $participante->tieneCertificadoPorVerificar());
     }
 
     /**
@@ -675,7 +726,7 @@ class Reserva extends Model
     public const MOTIVO_SALDO_NO_ABONADO =
         'Cancelación automática: no se abonó el importe total dentro de las 24 horas posteriores al pago de la seña.';
     public const MOTIVO_REQUISITO_MEDICO_PENDIENTE =
-        'Cancelación automática: al llegar la fecha límite de verificación de los certificados médicos, algún participante mantenía el requisito médico pendiente.';
+        'Cancelación automática: al llegar la fecha límite de verificación de los certificados médicos, a algún participante le faltaba el certificado médico (sin cargar o inválido).';
 
     /** RF-17 (CU 14, RN-04): reservas "En curso" que superaron su fecha y hora de vencimiento. */
     public static function enCursoVencidas(): Collection
@@ -712,7 +763,10 @@ class Reserva extends Model
      * RF-17: motivo por el que corresponde cancelar la reserva automáticamente, o null si no corresponde.
      *  - No se abonó el importe total pasadas las 24 horas de la seña (vencimiento del CU 14, 19.1).
      *  - Llegó la fecha límite de verificación del certificado médico (12 horas antes de la salida,
-     *    RN-02 del CU 19) y algún participante mantiene el requisito médico "Pendiente".
+     *    RN-02 del CU 19) y a algún participante con el requisito médico "Pendiente" le falta el
+     *    certificado: nunca lo cargó, o quedó inválido y no volvió a cargarlo. Si el único faltante
+     *    es un certificado "Pendiente de verificación", no se cancela: el cliente no se perjudica
+     *    porque no se llegó a verificar (se verifica en el punto de encuentro).
      */
     public function motivoCancelacionAutomatica(): ?string
     {
@@ -724,15 +778,56 @@ class Reserva extends Model
             return self::MOTIVO_SALDO_NO_ABONADO;
         }
 
-        $requisitoPendiente = $this->participantes()
-            ->where('estado_requisito_medico', Participante::REQUISITO_PENDIENTE)
-            ->exists();
+        $faltaAlgunCertificado = $this->participantesConRequisitoPendiente()
+            ->contains(fn (Participante $participante) => $participante->leFaltaCertificado());
 
-        if ($requisitoPendiente && ! $this->admiteVerificacionDeCertificados()) {
+        if ($faltaAlgunCertificado && $this->pasoElLimiteDeVerificacion()) {
             return self::MOTIVO_REQUISITO_MEDICO_PENDIENTE;
         }
 
         return null;
+    }
+
+    /**
+     * Reservas a las que puede corresponder el aviso de que el certificado se verifica en el
+     * punto de encuentro: "Pendiente", con el pago completo, sin el aviso enviado, con algún
+     * requisito médico pendiente y la salida a un día o menos. Es un primer filtro; cada una
+     * se confirma con verificaCertificadosEnLaSalida().
+     */
+    public static function candidatasAAvisoDeVerificacionEnSalida(): Collection
+    {
+        return self::query()
+            ->where('estado', self::ESTADO_PENDIENTE)
+            ->where('situacion_de_pago', self::PAGO_COMPLETO)
+            ->whereNull('fecha_hora_aviso_verificacion_en_salida')
+            ->whereHas('participantes', fn ($consulta) => $consulta
+                ->where('estado_requisito_medico', Participante::REQUISITO_PENDIENTE))
+            ->whereHas('paquete.salidaProgramada', fn ($consulta) => $consulta
+                ->where('estado', SalidaProgramada::ESTADO_PROGRAMADA)
+                ->whereDate('fecha_inicio', '<=', now()->addDay()->toDateString()))
+            ->get();
+    }
+
+    /** Registra que se envió el aviso de verificación en el punto de encuentro (uno solo por reserva). */
+    public function registrarAvisoDeVerificacionEnSalida(): void
+    {
+        $this->update(['fecha_hora_aviso_verificacion_en_salida' => now()]);
+    }
+
+    /**
+     * Un certificado verificado como inválido después del límite (en el punto de encuentro):
+     * el participante no es apto, así que la reserva se cancela con el motivo, sin reintegro,
+     * y se liberan el cupo, las camas y el equipamiento (como en el RF-17).
+     */
+    public function cancelarPorCertificadoInvalidoEnSalida(CertificadoMedico $certificado): void
+    {
+        $participante = $certificado->participante;
+
+        $this->cancelarAutomaticamente(
+            'El certificado médico de '.$participante->nombre.' '.$participante->apellido
+            .' se verificó después de la fecha límite y resultó inválido ('.$certificado->motivo_de_invalidez
+            .'): el participante no es apto para la salida.'
+        );
     }
 
     /**

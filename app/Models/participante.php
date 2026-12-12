@@ -71,17 +71,15 @@ class Participante extends Model
 
     /**
      * CU 21 - flujo alternativo 3.2. Nómina de participantes de una Salida Programada
-     * (vista del Administrativo): de las reservas "Confirmada", o de las "Realizada" si la
-     * salida ya finalizó (SalidaProgramada::estadoDeReservasDeLaNomina()).
+     * (vista del Administrativo): de las reservas "Confirmada" (y las "Pendiente" que verifican
+     * el certificado en el punto de encuentro), o de las "Realizada" si la salida ya finalizó
+     * (SalidaProgramada::reservasDeLaNomina()).
      */
     public static function listarDeSalida(SalidaProgramada $salida): Collection
     {
         return self::query()
-            ->whereHas('reserva', fn ($reserva) => $reserva
-                ->where('estado', $salida->estadoDeReservasDeLaNomina())
-                ->whereHas('paquete', fn ($paquete) => $paquete
-                    ->where('salida_programada_id', $salida->id)))
-            ->with('certificadoMedico')
+            ->whereIn('reserva_id', $salida->reservasDeLaNomina()->pluck('id'))
+            ->with(['certificadoMedico', 'reserva'])
             ->orderBy('apellido')
             ->orderBy('nombre')
             ->get();
@@ -100,12 +98,39 @@ class Participante extends Model
             'apellido' => $this->apellido,
             'estado_requisito_medico' => $this->estado_requisito_medico,
             'estado_certificado' => $this->certificadoMedico?->estado,
+            'verificar_en_punto_de_encuentro' => $this->verificaCertificadoEnElPuntoDeEncuentro(),
         ];
     }
+
+    /** Requisito médico "Pendiente" con un certificado cargado que todavía espera la verificación. */
+    public function tieneCertificadoPorVerificar(): bool
+    {
+        return $this->estado_requisito_medico === self::REQUISITO_PENDIENTE
+            && $this->certificadoMedico?->estaPendienteDeVerificacion();
+    }
+
+    /** RF-17: requisito médico "Pendiente" sin certificado por verificar (nunca lo cargó, o quedó inválido). */
+    public function leFaltaCertificado(): bool
+    {
+        return $this->estado_requisito_medico === self::REQUISITO_PENDIENTE
+            && ! $this->tieneCertificadoPorVerificar();
+    }
+
+    /** El certificado no se llegó a verificar antes del límite: se verifica en el punto de encuentro. */
+    public function verificaCertificadoEnElPuntoDeEncuentro(): bool
+    {
+        return $this->tieneCertificadoPorVerificar() && $this->reserva->verificaCertificadosEnLaSalida();
+    }
+
+    public const ETIQUETA_VERIFICAR_EN_PUNTO_DE_ENCUENTRO = 'Certificado a verificar en el punto de encuentro';
 
     /** CU 21 - Situación del requisito médico en la lista de asistencia en PDF. */
     public function etiquetaRequisitoMedico(): string
     {
+        if ($this->verificaCertificadoEnElPuntoDeEncuentro()) {
+            return self::ETIQUETA_VERIFICAR_EN_PUNTO_DE_ENCUENTRO;
+        }
+
         return match ($this->estado_requisito_medico) {
             self::REQUISITO_PENDIENTE => 'Pendiente',
             self::REQUISITO_CUMPLIDO => 'Cumplido',

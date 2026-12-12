@@ -75,11 +75,15 @@ que el cliente todavía está registrando (no se lista; retiene cupo/camas/equip
   Se confirma con pago completo y ningún requisito médico pendiente.
 - Certificados: carga hasta 24 h antes de la salida; verificación hasta 12 h antes; vigencia = emisión + 30 días
   y debe cubrir hasta la fecha de fin.
-- RF-17: cancela automáticamente (sin reembolso) por saldo no abonado a las 24 h o requisito médico pendiente al
-  límite de verificación; libera cupo, camas y equipo alquilado.
+- RF-17: cancela automáticamente (sin reembolso) por saldo no abonado a las 24 h o, al límite de verificación, si a
+  algún participante le falta el certificado (sin cargar o inválido); libera cupo, camas y equipo alquilado.
+- Certificado cargado a tiempo pero sin verificar al límite (corrección 3): la reserva no se cancela, se avisa al
+  cliente una vez (`fecha_hora_aviso_verificacion_en_salida`), se verifica "en salida" hasta la fecha de fin
+  (inválido después del límite → reserva cancelada), va en la nómina marcada y al finalizar pasa a `REALIZADA`
+  si tiene el pago completo.
 - Cancelación por la empresa (salida/paquete): cascada a reservas, reembolso 100% informado en la notificación
   (no se procesa). Cancelación por el cliente: sin reintegro.
-- Finalizar salida: `CONFIRMADA` → `REALIZADA` (habilita conformidad 1–5, una por reserva); libera camas y stock.
+- Finalizar salida: `CONFIRMADA` (y las del punto anterior) → `REALIZADA` (habilita conformidad 1–5, una por reserva); libera camas y stock.
 - El stock de equipamiento no se descuenta en una columna: se calcula por período contando solo salidas
   `PROGRAMADA` y reservas vigentes, así que se libera solo al cancelar/finalizar.
 
