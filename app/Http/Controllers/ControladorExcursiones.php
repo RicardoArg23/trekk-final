@@ -126,6 +126,13 @@ class ControladorExcursiones extends Controller
                 ->with('error', 'La excursión no puede darse de baja porque tiene paquetes con reservas activas.');
         }
 
+        // Corrección 9: sus clientes todavía pueden pasarse a otra salida de la excursión
+        if ($excursion->tieneReservasPendientesDeReubicacion()) {
+            return redirect()->route('excursiones.listar')
+                ->with('error', 'La excursión no puede darse de baja porque tiene reservas pendientes de reubicación: '
+                    . 'esperá a que sus clientes elijan otra salida o el reembolso.');
+        }
+
         if ($excursion->tieneReservasEnCurso()) {
             return redirect()->route('excursiones.listar')
                 ->with('error', self::ERROR_RESERVAS_EN_CURSO);

@@ -11,6 +11,8 @@ use App\Notifications\NotificacionAlCliente;
 use App\Notifications\RecordatorioSalida;
 use App\Notifications\ReservaCancelada;
 use App\Notifications\ReservaConfirmada;
+use App\Notifications\ReservaReubicada;
+use App\Notifications\ReubicacionPendiente;
 use App\Notifications\SalidaModificada;
 
 /**
@@ -55,6 +57,18 @@ class Notificador
     public function notificarCancelacion(Reserva $reserva, string $origen): void
     {
         $this->enviar(new ReservaCancelada($reserva, $origen));
+    }
+
+    /** CU 11 (corrección 9): la salida se canceló y el cliente puede elegir otra o el reembolso. */
+    public function notificarReubicacionPendiente(Reserva $reserva): void
+    {
+        $this->enviar(new ReubicacionPendiente($reserva));
+    }
+
+    /** Corrección 9: el cliente pasó su reserva a otra salida. */
+    public function notificarReubicacion(Reserva $reserva, array $detalle): void
+    {
+        $this->enviar(new ReservaReubicada($reserva, $detalle));
     }
 
     /** Certificado médico inválido (CU 19, 3.1 y 7.1). */

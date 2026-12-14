@@ -253,14 +253,19 @@ class SalidaProgramada extends Model
     private const ESTADOS_RESERVA_A_CANCELAR = [...Paquete::ESTADOS_RESERVA_ACTIVA, Reserva::ESTADO_EN_CURSO];
 
     /**
-     * DS CU 11: cancelarEnCascada(motivo): reservas canceladas. Pasos 4 a 6, todo o nada.
-     *  - Las reservas pasan a "Cancelada" con el motivo y devuelven el cupo y las camas (RN-02, RN-03).
+     * DS CU 11: cancelarEnCascada(motivo). Pasos 4 a 6, todo o nada.
+     *  - Todas las reservas devuelven el cupo y las camas (RN-02, RN-03).
+     *  - Corrección 9: una reserva activa ("Pendiente" o "Confirmada") para la que hay otra salida
+     *    reservable de la misma excursión con lugar para todos sus participantes no se cancela: queda
+     *    "Pendiente de reubicación" y el cliente elige otra salida o el reembolso.
+     *  - Las demás (y las "En curso") pasan a "Cancelada" con el motivo.
      *  - La salida pasa a "Cancelada" y sus paquetes disponibles a "Cancelado" (cancelar(), CU 2).
      *  - El equipamiento incluido y el alquilado se liberan solos: el stock disponible
      *    solo cuenta salidas "Programada" (scopeSuperpuestasCon).
-     * Devuelve las reservas canceladas, para notificar a sus clientes (paso 7, RN-05).
+     * Devuelve las reservas de cada grupo, para notificar a sus clientes (paso 7, RN-05):
+     * ['reubicables' => Collection, 'canceladas' => Collection].
      */
-    public function cancelarEnCascada(string $motivo): Collection
+    public function cancelarEnCascada(string $motivo): array
     {
         return DB::transaction(function () use ($motivo) {
             $reservas = Reserva::whereIn('estado', self::ESTADOS_RESERVA_A_CANCELAR)
@@ -269,17 +274,27 @@ class SalidaProgramada extends Model
                 ->withCount('participantes')
                 ->get();
 
-            $reservas->each(function (Reserva $reserva) use ($motivo) {
+            // La salida se cancela primero, así deja de ser alternativa de sus propias reservas
+            $this->cancelar($motivo);
+
+            [$reubicables, $canceladas] = $reservas->partition(function (Reserva $reserva) use ($motivo) {
                 // Todas devuelven el cupo a esta misma instancia, así no se pisan entre paquetes
                 $reserva->paquete->setRelation('salidaProgramada', $this);
                 // Una "En curso" puede no tener todavía los participantes cargados
                 $reserva->liberarCuposYCamas(max($reserva->cantidad_participantes, $reserva->participantes_count));
+
+                if (! $reserva->estaEnCurso() && $reserva->tieneAlternativasDeReubicacion()) {
+                    $reserva->marcarPendienteDeReubicacion($motivo);
+
+                    return true;
+                }
+
                 $reserva->cancelar($motivo);
+
+                return false;
             });
 
-            $this->cancelar($motivo);
-
-            return $reservas;
+            return ['reubicables' => $reubicables->values(), 'canceladas' => $canceladas->values()];
         });
     }
 

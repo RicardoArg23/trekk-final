@@ -45,6 +45,14 @@ Route::middleware('auth')->group(function () {
     Route::post('/reservas/{reserva}/cancelar', [ControladorReservas::class, 'ingresarMotivoCancelacion'])
         ->name('reservas.cancelar.confirmar');
 
+    // Corrección 9 - Reubicar la reserva de una salida cancelada (Cliente: propias)
+    Route::get('/reservas/{reserva}/reubicar', [ControladorReservas::class, 'mostrarReubicacion'])
+        ->name('reservas.reubicar');
+    Route::post('/reservas/{reserva}/reubicar', [ControladorReservas::class, 'reubicarReserva'])
+        ->name('reservas.reubicar.confirmar');
+    Route::post('/reservas/{reserva}/reembolso', [ControladorReservas::class, 'elegirReembolso'])
+        ->name('reservas.reembolso');
+
     // CU 14 - Registrar reserva (Cliente). Se invoca desde el CU 7, al elegir un paquete.
     Route::get('/paquetes/{paquete}/reservar', [ControladorReservas::class, 'registrarReserva'])
         ->whereNumber('paquete')

@@ -224,6 +224,18 @@ class Excursion extends Model
     }
 
     /**
+     * CU 2 (corrección 9): ¿hay reservas "Pendiente de reubicación" de una salida cancelada de la
+     * excursión? Sus clientes todavía pueden elegir otra salida: la baja se las quitaría.
+     */
+    public function tieneReservasPendientesDeReubicacion(): bool
+    {
+        return Reserva::where('estado', Reserva::ESTADO_PENDIENTE_REUBICACION)
+            ->whereHas('paquete.salidaProgramada',
+                fn ($consulta) => $consulta->where('excursion_id', $this->id))
+            ->exists();
+    }
+
+    /**
      * CU 3 y CU 2: ¿algún cliente está registrando una reserva (CU 14, "En curso") en una de sus salidas?
      * Esas reservas retienen cupos y vencen solas en pocos minutos.
      */

@@ -1,5 +1,6 @@
 import { CancelarReservaModal, PanelCancelarReserva } from '@/Components/CancelarReserva';
 import { PanelRegistrarPago } from '@/Components/RegistrarPago';
+import { PanelReubicarReserva } from '@/Components/ReubicarReserva';
 import EstadoBadge, { etiquetaEstado } from '@/Components/EstadoBadge';
 import ParticipantesReserva from '@/Components/ParticipantesReserva';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -8,6 +9,7 @@ import Calificacion from '@/Components/Trekk/Calificacion';
 import BarraListado, { useBusquedaYOrden } from '@/Components/Trekk/BarraListado';
 import {
     IconoAlerta,
+    IconoCalendario,
     IconoCancelar,
     IconoEstrella,
     IconoFlecha,
@@ -232,6 +234,12 @@ function TarjetaReserva({ reserva: r, onAviso,onCalificar }) {
                 <div className="flex flex-col items-start gap-0.5 md:items-end">
                     <span className="font-display text-2xl font-semibold">{usd(r.importe_total)}</span>
                     {r.se_puede_pagar && <span className="text-xs text-amber-700">Tenés un pago pendiente</span>}
+                    {r.se_puede_reubicar && (
+                        <span className="text-xs text-trekk-acento">
+                            Elegí otra salida hasta el {formatFecha(r.vencimiento_reubicacion)}{' '}
+                            {r.vencimiento_reubicacion.slice(11, 16)} hs
+                        </span>
+                    )}
                 </div>
             </div>
 
@@ -268,6 +276,20 @@ function TarjetaReserva({ reserva: r, onAviso,onCalificar }) {
                         }
                     >
                         <IconoTarjeta className="h-4 w-4" /> Registrar pago
+                    </button>
+                )}
+                {/* Corrección 9: la salida se canceló y hay otras salidas de la excursión con lugar */}
+                {r.se_puede_reubicar && (
+                    <button
+                        type="button"
+                        aria-expanded={panel === 'reubicar'}
+                        onClick={() => alternar('reubicar')}
+                        className={
+                            'inline-flex items-center gap-1.5 rounded-lg bg-trekk-secundario px-3 py-1.5 text-sm font-medium text-trekk-primario hover:bg-trekk-secundario/70 ' +
+                            (panel === 'reubicar' ? 'ring-1 ring-trekk-primario' : '')
+                        }
+                    >
+                        <IconoCalendario className="h-4 w-4" /> Reubicar
                     </button>
                 )}
                 {r.estado === 'REALIZADA' && !r.tiene_conformidad && (
@@ -308,6 +330,16 @@ function TarjetaReserva({ reserva: r, onAviso,onCalificar }) {
                 />
             )}
 
+            {panel === 'reubicar' && (
+                <PanelReubicarReserva
+                    reserva={r}
+                    onTerminado={(mensaje) => {
+                        setPanel(null);
+                        onAviso(mensaje);
+                    }}
+                />
+            )}
+
             {panel === 'cancelar' && (
                 <PanelCancelarReserva
                     reserva={r}
@@ -320,7 +352,8 @@ function TarjetaReserva({ reserva: r, onAviso,onCalificar }) {
 
             {r.motivo_cancelacion && (
                 <p className="border-t border-trekk-borde px-5 py-3 text-sm text-trekk-texto-suave">
-                    Motivo: {r.motivo_cancelacion}
+                    {r.estado === 'PENDIENTE_REUBICACION' ? 'Motivo de la cancelación de la salida' : 'Motivo'}:{' '}
+                    {r.motivo_cancelacion}
                 </p>
             )}
         </article>
@@ -329,7 +362,7 @@ function TarjetaReserva({ reserva: r, onAviso,onCalificar }) {
 
 // ---------- Vista del Administrativo (3.2) ----------
 
-const filtros = ['TODAS', 'PENDIENTE', 'CONFIRMADA', 'REALIZADA', 'CANCELADA'];
+const filtros = ['TODAS', 'PENDIENTE', 'CONFIRMADA', 'PENDIENTE_REUBICACION', 'REALIZADA', 'CANCELADA'];
 
 // Búsqueda y orden del listado del Administrativo
 const buscarEn = (r) => [codigo(r.id), r.cliente.dni, r.cliente.nombre, r.cliente.apellido, r.excursion, r.paquete];

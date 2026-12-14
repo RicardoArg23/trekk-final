@@ -23,6 +23,14 @@ Artisan::command('reservas:cancelar-vencidas', function () {
 // Cada minuto: las reservas "En curso" vencen a los 20 minutos
 Schedule::command('reservas:cancelar-vencidas')->everyMinute()->withoutOverlapping();
 
+// Corrección 9 - Reservas pendientes de reubicación cuyo plazo venció (CU 11)
+Artisan::command('reservas:cancelar-reubicaciones-vencidas', function () {
+    $canceladas = app()->call([app(ControladorReservas::class), 'cancelarReubicacionesVencidas']);
+    $this->info("Reservas pendientes de reubicación canceladas: {$canceladas}.");
+})->purpose('Cancela, con reembolso del 100%, las reservas pendientes de reubicación cuyo plazo para elegir otra salida venció');
+
+Schedule::command('reservas:cancelar-reubicaciones-vencidas')->everyMinute()->withoutOverlapping();
+
 // RF Finalizar Salida Programada
 Artisan::command('salidas:finalizar', function () {
     $finalizadas = app()->call([app(ControladorSalidas::class), 'finalizarSalidaProgramada']);

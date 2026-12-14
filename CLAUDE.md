@@ -15,7 +15,7 @@ como imágenes embebidas: el archivo pesa ~4 MB, filtrar las líneas `[imageN]: 
 ```bash
 php artisan migrate:fresh --seed --seeder=EntregaSeeder   # datos de demo
 iniciar.bat                                               # abre 4 ventanas: serve, vite, queue:listen, schedule:work
-php artisan test                                          # suite completa (~360 tests)
+php artisan test                                          # suite completa (~460 tests)
 ```
 
 - No usar `composer dev`: incluye `php artisan pail`, que en Windows no anda.
@@ -23,16 +23,19 @@ php artisan test                                          # suite completa (~360
 - Usuarios del `EntregaSeeder`: `admin@trekk.com` / `admin123` (Administrativo) y `juan@test.com` / `password123`
   (Cliente; el resto de los clientes usa la misma contraseña). El login acepta email o nombre de usuario (`admin`, `juan`, ...).
 - Las fechas del `EntregaSeeder` son relativas al día de carga: recargarlo el día de la demo (la seña vence a las 24 h).
+- Para mostrar la reubicación: cancelar la salida de Laguna Esmeralda a 9 días (paquete "Esmeralda clásico",
+  reservas de juan y valentina); sus alternativas son las salidas de Laguna Esmeralda a 16 y 27 días.
 
 Procesos automáticos (`routes/console.php`):
 - `reservas:cancelar-vencidas` cada minuto (RF-17).
+- `reservas:cancelar-reubicaciones-vencidas` cada minuto (corrección 9: plazo de reubicación vencido).
 - `salidas:finalizar` diario 00:05 (RF-31).
 - `salidas:recordatorios` diario 09:00 (recordatorio a `DIAS_ANTICIPACION_RECORDATORIO` = 2 días).
 
 ## Estructura
 
 - Controladores: `ControladorExcursiones`, `ControladorSalidas`, `ControladorPaquetes`, `ControladorReservas`
-  (reservas, pagos, certificados, conformidad, participantes, RF-17), `ControladorReportes`, `controladorClientes`.
+  (reservas, pagos, certificados, conformidad, participantes, RF-17, reubicación), `ControladorReportes`, `controladorClientes`.
 - La lógica de negocio vive en los modelos (`app/Models`, nombres de archivo en minúscula, clases en PascalCase).
 - Servicios: `Notificador` (RF-29), `PasarelaDePagos` (simulada), `GestionUsuarios`.
 - Middleware `administrativo` (`EsAdministrativo`): rutas solo para el Administrativo (`User::esAdministrativo()`, rol `admin`).
@@ -45,7 +48,7 @@ Procesos automáticos (`routes/console.php`):
 | Excursión | `ACTIVA` → `INACTIVA` (baja definitiva) |
 | Salida Programada | `PROGRAMADA` → `CANCELADA` / `FINALIZADA` |
 | Paquete | `DISPONIBLE` → `CANCELADO` |
-| Reserva | `EN_CURSO` → `PENDIENTE` → `CONFIRMADA` → `REALIZADA`; `CANCELADA` desde PENDIENTE/CONFIRMADA |
+| Reserva | `EN_CURSO` → `PENDIENTE` → `CONFIRMADA` → `REALIZADA`; `CANCELADA` desde PENDIENTE/CONFIRMADA; `PENDIENTE_REUBICACION` (salida cancelada con alternativa) → `PENDIENTE`/`CONFIRMADA` o `CANCELADA` |
 | Situación de pago | `PENDIENTE_DE_PAGO_TOTAL`, `PAGO_COMPLETO` |
 | Requisito médico (Participante) | `NO_REQUERIDO`, `PENDIENTE`, `CUMPLIDO` |
 | Certificado médico | `PENDIENTE_DE_VERIFICACION` → `VALIDO` / `INVALIDO` |
@@ -54,6 +57,8 @@ Procesos automáticos (`routes/console.php`):
 
 "Reserva activa" = `PENDIENTE` o `CONFIRMADA` (`Paquete::ESTADOS_RESERVA_ACTIVA`). `EN_CURSO` es una reserva
 que el cliente todavía está registrando (no se lista; retiene cupo/camas/equipo 20 min y si vence se borra).
+`PENDIENTE_REUBICACION` no es activa: no ocupa cupo, camas ni equipo, ni va en la nómina. Usa `motivo_cancelacion`
+(motivo de la salida) y `fecha_hora_vencimiento` (plazo de 3 días). La columna `estado` es `varchar(30)`.
 
 ## Reglas de negocio clave
 
@@ -83,6 +88,18 @@ que el cliente todavía está registrando (no se lista; retiene cupo/camas/equip
   si tiene el pago completo.
 - Cancelación por la empresa (salida/paquete): cascada a reservas, reembolso 100% informado en la notificación
   (no se procesa). Cancelación por el cliente: sin reintegro.
+- Reubicación al cancelar una salida (corrección 9, solo CU 11): si una reserva activa tiene otra salida
+  `PROGRAMADA` reservable (> 48 h) de la misma excursión con un paquete disponible con lugar (cupo y camas) para
+  todos sus participantes (y cumplen la edad), queda `PENDIENTE_REUBICACION` en vez de cancelarse (las `EN_CURSO`
+  se cancelan siempre). Mail con motivo y plazo de 3 días. Desde Mis reservas ("Reubicar") el cliente elige un
+  paquete o "Prefiero el reembolso" (→ `CANCELADA`, reembolso 100%). Al reubicar: mismos participantes, retiene
+  cupo/camas en la nueva salida, re-reserva el equipo alquilado según stock (lo que falta se quita y se descuenta),
+  invalida certificados `VALIDO` que no cubren las nuevas fechas. Importe nuevo − abonado: si falta, `PENDIENTE` +
+  `PENDIENTE_DE_PAGO_TOTAL` con 24 h (RF-17 si no paga); si sobra, se informa el reintegro; si da igual, se confirma
+  si cumple todo. Vencido el plazo, el scheduler la cancela con reembolso 100%. No se da de baja una excursión con
+  reservas pendientes de reubicación.
+- El importe pendiente de una reserva es importe total − Σ pagos (en USD); el pago completo es cuando lo abonado
+  cubre el total.
 - Finalizar salida: `CONFIRMADA` (y las del punto anterior) → `REALIZADA` (habilita conformidad 1–5, una por reserva); libera camas y stock.
 - El stock de equipamiento no se descuenta en una columna: se calcula por período contando solo salidas
   `PROGRAMADA` y reservas vigentes, así que se libera solo al cancelar/finalizar.

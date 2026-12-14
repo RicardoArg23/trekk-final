@@ -160,9 +160,11 @@ function ListarAdministrativo({ salidas, excursiones, estados, filtros }) {
                             Cancelar salida programada
                         </h2>
                         <p className="mt-1 text-sm text-gray-600">
-                            Indicá el motivo de la cancelación. Se cancelarán las
-                            reservas asociadas y se notificará a los clientes.
-                            Esta operación no se puede deshacer.
+                            Indicá el motivo de la cancelación. Las reservas que tengan
+                            lugar en otra salida de la misma excursión quedarán pendientes
+                            de reubicación (el cliente tiene 3 días para elegir otra salida
+                            o el reembolso); las demás se cancelarán con reembolso del 100%.
+                            Se notificará a los clientes. Esta operación no se puede deshacer.
                         </p>
                         <textarea
                             value={motivo}

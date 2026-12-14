@@ -123,7 +123,8 @@ class CancelarSalidaProgramadaTest extends TestCase
         $this->cancelar()
             ->assertSessionHasNoErrors()
             ->assertRedirect(route('salidas.listar'))
-            ->assertSessionHas('exito', 'La Salida Programada fue cancelada correctamente. Se notificó a 2 clientes.');
+            ->assertSessionHas('exito', 'La Salida Programada fue cancelada correctamente. Se notificó a 2 clientes: '
+                . '0 reservas quedaron pendientes de reubicación y 2 reservas se cancelaron.');
 
         $salida = $this->salida->fresh();
         $this->assertSame('CANCELADA', $salida->estado);

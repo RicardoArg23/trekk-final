@@ -74,6 +74,8 @@ class Reserva extends Model
     public const ESTADO_CONFIRMADA = 'CONFIRMADA';
     public const ESTADO_REALIZADA = 'REALIZADA';
     public const ESTADO_CANCELADA = 'CANCELADA';
+    // Corrección 9: su salida se canceló y el cliente tiene un plazo para elegir otra o el reembolso
+    public const ESTADO_PENDIENTE_REUBICACION = 'PENDIENTE_REUBICACION';
 
     public const PAGO_PENDIENTE_DE_PAGO_TOTAL = 'PENDIENTE_DE_PAGO_TOTAL';
     public const PAGO_COMPLETO = 'PAGO_COMPLETO';
@@ -128,6 +130,11 @@ class Reserva extends Model
             'conformidad' => $this->conformidad?->datos(),
             'se_puede_cancelar' => $this->sePuedeCancelar(),
             'se_puede_pagar' => $this->admitePago(),
+            // Corrección 9: elegir otra salida o el reembolso, hasta el vencimiento del plazo
+            'se_puede_reubicar' => $this->admiteReubicacion(),
+            'vencimiento_reubicacion' => $this->estaPendienteDeReubicacion()
+                ? $this->fecha_hora_vencimiento?->format('Y-m-d H:i')
+                : null,
         ];
     }
 
@@ -344,7 +351,8 @@ class Reserva extends Model
 
     /**
      * DS CU 22: calcularImportePendiente(). En USD.
-     * El importe total o, si ya se pagó la seña, el saldo restante (alternativo 1.2).
+     * El importe total menos lo ya abonado: el total si no pagó nada, el saldo restante si pagó
+     * la seña (alternativo 1.2) o la diferencia si se reubicó en un paquete más caro (corrección 9).
      */
     public function calcularImportePendiente(): float
     {
@@ -352,9 +360,13 @@ class Reserva extends Model
             return 0;
         }
 
-        return $this->tienePagoDeSena()
-            ? round((float) $this->importe_total - $this->calcularSena(), 2)
-            : (float) $this->importe_total;
+        return max(0, round((float) $this->importe_total - $this->totalAbonado(), 2));
+    }
+
+    /** Suma de los pagos registrados, en USD. */
+    public function totalAbonado(): float
+    {
+        return round($this->pagos()->get()->sum(fn (Pago $pago) => $pago->montoEnUsd()), 2);
     }
 
     /** DS CU 22: calcularSeña(). La seña es el 50% del importe total (alternativo 1.1). */
@@ -363,14 +375,17 @@ class Reserva extends Model
         return round((float) $this->importe_total * self::PORCENTAJE_SENA, 2);
     }
 
-    /** Tipo del próximo pago: Seña si el cliente la eligió, Saldo restante si ya la pagó, si no Total. */
+    /**
+     * Tipo del próximo pago: Seña si el cliente la eligió; Saldo restante si ya había pagado algo
+     * (la seña, o el total antes de reubicarse en un paquete más caro); si no, Total.
+     */
     public function tipoDePago(bool $eligioSena): string
     {
         if ($eligioSena) {
             return Pago::TIPO_SENA;
         }
 
-        return $this->tienePagoDeSena() ? Pago::TIPO_SALDO_RESTANTE : Pago::TIPO_TOTAL;
+        return $this->pagos()->exists() ? Pago::TIPO_SALDO_RESTANTE : Pago::TIPO_TOTAL;
     }
 
     /**
@@ -395,23 +410,19 @@ class Reserva extends Model
 
     /**
      * DS CU 22: actualizarSituacionPago().
-     * Con un pago Total o de Saldo restante queda "Pago completo"; solo con la seña,
-     * "Pendiente de pago total".
+     * Si lo abonado cubre el importe total (pago Total, o seña + Saldo restante) queda "Pago completo";
+     * solo con la seña, "Pendiente de pago total".
      */
     private function actualizarSituacionPago(): void
     {
-        $pagoCompleto = $this->pagos()
-            ->whereIn('tipo_pago', [Pago::TIPO_TOTAL, Pago::TIPO_SALDO_RESTANTE])
-            ->exists();
-
         $this->update([
-            'situacion_de_pago' => $pagoCompleto ? self::PAGO_COMPLETO : self::PAGO_PENDIENTE_DE_PAGO_TOTAL,
+            'situacion_de_pago' => $this->abonadoCubreElImporte() ? self::PAGO_COMPLETO : self::PAGO_PENDIENTE_DE_PAGO_TOTAL,
         ]);
     }
 
-    private function tienePagoDeSena(): bool
+    private function abonadoCubreElImporte(): bool
     {
-        return $this->pagos()->where('tipo_pago', Pago::TIPO_SENA)->exists();
+        return round((float) $this->importe_total - $this->totalAbonado(), 2) <= 0;
     }
 
     // ========== CU 14 - REGISTRAR RESERVA ==========
@@ -841,6 +852,267 @@ class Reserva extends Model
 
         $this->cancelar($motivo);
         $this->liberarCuposYCamas($cantidadParticipantes);
+    }
+
+    // ========== CORRECCIÓN 9 - REUBICAR AL CLIENTE AL CANCELAR LA SALIDA (CU 11) ==========
+
+    // Plazo que tiene el cliente para elegir otra salida o el reembolso
+    public const DIAS_PLAZO_REUBICACION = 3;
+
+    public const MOTIVO_CERTIFICADO_NO_CUBRE_REUBICACION =
+        'Cambiaste de salida y la vigencia del certificado no cubre las nuevas fechas. Cargá un certificado nuevo.';
+
+    public function estaPendienteDeReubicacion(): bool
+    {
+        return $this->estado === self::ESTADO_PENDIENTE_REUBICACION;
+    }
+
+    /** El cliente todavía puede elegir otra salida o el reembolso: está pendiente y no venció el plazo. */
+    public function admiteReubicacion(): bool
+    {
+        return $this->estaPendienteDeReubicacion() && $this->temporizadorVigente();
+    }
+
+    /**
+     * CU 11 (corrección 9): la salida se canceló pero hay alternativa. La reserva no se cancela:
+     * queda "Pendiente de reubicación" con el motivo de la cancelación de la salida y un plazo de
+     * DIAS_PLAZO_REUBICACION días. El cupo y las camas ya se liberaron (no ocupa lugar en ninguna salida).
+     */
+    public function marcarPendienteDeReubicacion(string $motivo): void
+    {
+        $this->update([
+            'estado' => self::ESTADO_PENDIENTE_REUBICACION,
+            'motivo_cancelacion' => trim($motivo),
+            'fecha_hora_vencimiento' => now()->addDays(self::DIAS_PLAZO_REUBICACION),
+        ]);
+    }
+
+    /**
+     * Paquetes a los que se puede pasar la reserva: "Disponible", de otra salida "Programada" de la
+     * misma excursión que sea reservable (a más de 48 hs, RN-01 del CU 9), con lugares (cupo y camas)
+     * para todos sus participantes y en la que los participantes cumplen la edad (RN-02 del CU 14).
+     * Ordenados por fecha de la salida y precio del paquete.
+     */
+    public function alternativasDeReubicacion(): Collection
+    {
+        $salidaActual = $this->getSalidaProgramada();
+        $cantidad = $this->participantes()->count();
+
+        return Paquete::where('estado', Paquete::ESTADO_DISPONIBLE)
+            ->whereHas('salidaProgramada', fn ($consulta) => $consulta
+                ->where('excursion_id', $salidaActual->excursion_id)
+                ->where('estado', SalidaProgramada::ESTADO_PROGRAMADA)
+                ->whereKeyNot($salidaActual->id))
+            ->with(['salidaProgramada.excursion', 'refugio.convenios', 'servicios'])
+            ->get()
+            ->filter(fn (Paquete $paquete) => $paquete->salidaProgramada->esReservable()
+                && $paquete->getDisponibilidad()['lugares_disponibles'] >= $cantidad
+                && $this->participantesAptosPara($paquete->salidaProgramada))
+            ->sortBy([
+                fn (Paquete $a, Paquete $b) => $a->salidaProgramada->fecha_inicio->format('Y-m-d').$a->salidaProgramada->hora_de_salida->format('H:i')
+                    <=> $b->salidaProgramada->fecha_inicio->format('Y-m-d').$b->salidaProgramada->hora_de_salida->format('H:i'),
+                fn (Paquete $a, Paquete $b) => (float) $a->precio_calculado <=> (float) $b->precio_calculado,
+            ])
+            ->values();
+    }
+
+    public function tieneAlternativasDeReubicacion(): bool
+    {
+        return $this->alternativasDeReubicacion()->isNotEmpty();
+    }
+
+    /**
+     * RN-02 del CU 14 para otra salida (sin lanzar excepciones): al menos un participante mayor de
+     * edad y, si la excursión no acepta menores, todos. La edad se toma a la fecha de inicio.
+     */
+    private function participantesAptosPara(SalidaProgramada $salida): bool
+    {
+        $participantes = $this->participantes;
+        $menores = $participantes->reject(
+            fn (Participante $participante) => $participante->esMayorDeEdadAl($salida->fecha_inicio));
+
+        if (! $salida->getExcursion()->acepta_menores && $menores->isNotEmpty()) {
+            return false;
+        }
+
+        return $menores->count() < $participantes->count();
+    }
+
+    /**
+     * El cliente elige un paquete de otra salida. La reserva pasa al paquete nuevo con los mismos
+     * participantes y vuelve a "Pendiente" (o "Confirmada" si cumple todo):
+     *  - Retiene el cupo y las camas en la nueva salida (en la cancelada ya se liberaron).
+     *  - El equipamiento alquilado se vuelve a reservar si hay stock en las nuevas fechas; lo que no
+     *    alcanza se quita y su importe se descuenta.
+     *  - Los certificados "Válido" que no cubren las nuevas fechas quedan inválidos (RN-01 del CU 19)
+     *    y el requisito médico vuelve a "Pendiente".
+     *  - Importe nuevo menos lo abonado: si falta, queda "Pendiente de pago total" con 24 horas para
+     *    pagar la diferencia (CU 22 y RF-17); si sobra, se informa el reintegro (no se procesa).
+     * Se llama dentro de una transacción, con la salida y los convenios del refugio bloqueados.
+     */
+    public function reubicarEn(Paquete $paquete): array
+    {
+        $salida = $paquete->salidaProgramada;
+        $cantidad = $this->participantes()->count();
+        $precioAnterior = (float) $this->paquete->precio_calculado;
+        $importeAnterior = (float) $this->importe_total;
+        $abonado = $this->totalAbonado();
+
+        // Equipamiento: se libera lo alquilado y se vuelve a reservar para el nuevo período
+        $alquilados = $this->equipos_alquilados()->get();
+        $this->quitarEquipamientos();
+        [$fechaInicio, $fechaFin] = $salida->getFechas();
+        $equiposQuitados = [];
+
+        foreach ($alquilados as $alquilado) {
+            $equipamiento = Equipamiento::lockForUpdate()->findOrFail($alquilado->id);
+            $pedido = (int) $alquilado->pivot->cantidad;
+            $reservado = min($pedido, $equipamiento->stockDisponible($fechaInicio, $fechaFin));
+
+            if ($reservado > 0) {
+                $this->agregarEquipamiento($equipamiento, $reservado);
+            }
+            if ($reservado < $pedido) {
+                $equiposQuitados[] = [
+                    'nombre' => $equipamiento->nombre,
+                    'cantidad' => $pedido - $reservado,
+                    'importe' => round((float) $equipamiento->precio_alquiler * ($pedido - $reservado), 2),
+                ];
+            }
+        }
+
+        // Cupo y camas en la nueva salida
+        $salida->retenerCupo($cantidad);
+        $paquete->refugio?->retenerCamas($salida->fecha_inicio, $salida->fecha_fin, $cantidad);
+
+        $this->paquete_id = $paquete->id;
+        $this->setRelation('paquete', $paquete);
+
+        $certificadosInvalidados = $this->invalidarCertificadosQueNoCubren($salida);
+
+        $importeNuevo = $this->calcularImporteTotal();
+        $saldo = round($importeNuevo - $abonado, 2);
+
+        $this->update([
+            'paquete_id' => $paquete->id,
+            'importe_total' => $importeNuevo,
+            'estado' => self::ESTADO_PENDIENTE,
+            'situacion_de_pago' => $saldo > 0 ? self::PAGO_PENDIENTE_DE_PAGO_TOTAL : self::PAGO_COMPLETO,
+            // Con diferencia a pagar, 24 horas como el saldo de la seña (CU 14, 19.1)
+            'fecha_hora_vencimiento' => $saldo > 0 ? now()->addMinutes(self::MINUTOS_PAGO_TOTAL) : null,
+            'motivo_cancelacion' => null,
+            'fecha_hora_aviso_verificacion_en_salida' => null,
+        ]);
+
+        $confirmada = $this->confirmarSiCorresponde();
+
+        return [
+            'salida' => $salida,
+            'paquete' => $paquete,
+            'diferencia_por_participante' => round((float) $paquete->precio_calculado - $precioAnterior, 2),
+            'importe_anterior' => $importeAnterior,
+            'importe_nuevo' => $importeNuevo,
+            'saldo' => max(0, $saldo),
+            'reintegro' => max(0, -$saldo),
+            'equipos_quitados' => $equiposQuitados,
+            'certificados_invalidados' => $certificadosInvalidados,
+            'confirmada' => $confirmada,
+            'estado' => $this->estado,
+        ];
+    }
+
+    /**
+     * Certificados "Válido" de los participantes que no cubren la nueva salida (RN-01 del CU 19):
+     * pasan a "Inválido" y el requisito médico vuelve a "Pendiente" (como en la reprogramación del CU 10).
+     */
+    private function invalidarCertificadosQueNoCubren(SalidaProgramada $salida): Collection
+    {
+        $certificados = CertificadoMedico::where('estado', CertificadoMedico::ESTADO_VALIDO)
+            ->whereHas('participante', fn ($consulta) => $consulta->where('reserva_id', $this->id))
+            ->with('participante')
+            ->get()
+            ->reject(fn (CertificadoMedico $certificado) => $certificado->fecha_de_vencimiento
+                && $certificado->cubrePeriodo($salida));
+
+        $certificados->each(function (CertificadoMedico $certificado) {
+            $certificado->setEstado(CertificadoMedico::ESTADO_INVALIDO, self::MOTIVO_CERTIFICADO_NO_CUBRE_REUBICACION);
+            $certificado->participante->setRequisitoMedico(Participante::REQUISITO_PENDIENTE);
+        });
+
+        return $certificados->values();
+    }
+
+    /**
+     * Texto que se le informa al cliente al reubicarse (en pantalla y por correo): la nueva salida,
+     * la diferencia de precio, el equipamiento quitado, los certificados a recargar y qué le queda por hacer.
+     */
+    public static function detalleDeReubicacion(array $resultado): array
+    {
+        $usd = fn (float $monto) => 'USD '.number_format($monto, 2, ',', '.');
+        $salida = $resultado['salida'];
+
+        $lineas = ['Tu reserva pasó a la salida del '.$salida->fecha_inicio->format('d/m/Y')
+            .($salida->fecha_fin->ne($salida->fecha_inicio) ? ' al '.$salida->fecha_fin->format('d/m/Y') : '')
+            .', con salida a las '.$salida->hora_de_salida->format('H:i').' hs, paquete “'.$resultado['paquete']->nombre.'”.'];
+
+        $diferencia = $resultado['diferencia_por_participante'];
+        if ($diferencia > 0) {
+            $lineas[] = "El paquete nuevo cuesta {$usd($diferencia)} más por participante.";
+        } elseif ($diferencia < 0) {
+            $lineas[] = "El paquete nuevo cuesta {$usd(-$diferencia)} menos por participante.";
+        }
+
+        foreach ($resultado['equipos_quitados'] as $equipo) {
+            $lineas[] = "No hay stock de {$equipo['nombre']} (x{$equipo['cantidad']}) para las nuevas fechas: "
+                ."se quitó de la reserva y su importe ({$usd($equipo['importe'])}) se descuenta del total.";
+        }
+
+        foreach ($resultado['certificados_invalidados'] as $certificado) {
+            $participante = $certificado->participante;
+            $lineas[] = "El certificado médico de {$participante->nombre} {$participante->apellido} no cubre las nuevas fechas: "
+                .'cargá uno nuevo desde Mis reservas.';
+        }
+
+        if ($resultado['saldo'] > 0) {
+            $lineas[] = "Tenés que abonar {$usd($resultado['saldo'])} dentro de las 24 horas desde Mis reservas; "
+                .'si no, la reserva se cancela.';
+        } elseif ($resultado['reintegro'] > 0) {
+            $lineas[] = "Te corresponde el reintegro de {$usd($resultado['reintegro'])}: gestionalo directamente ante la empresa.";
+        } else {
+            $lineas[] = 'No hay diferencia de importe a pagar ni a reintegrar.';
+        }
+
+        $lineas[] = $resultado['confirmada'] || $resultado['estado'] === self::ESTADO_CONFIRMADA
+            ? 'La reserva quedó confirmada.'
+            : 'La reserva quedó pendiente hasta completar el pago y los requisitos médicos.';
+
+        return $lineas;
+    }
+
+    /**
+     * El cliente prefiere el reembolso: la reserva pasa a "Cancelada" y conserva el motivo de la
+     * cancelación de la salida. Corresponde el reembolso del 100% (RN-04 del CU 11), que no se procesa.
+     * El cupo y las camas ya se habían liberado al cancelarse la salida.
+     */
+    public function elegirReembolso(): void
+    {
+        $this->cancelar(rtrim((string) $this->motivo_cancelacion, '. ').'. Elegiste el reembolso en lugar de cambiar de salida.');
+    }
+
+    /** Reservas "Pendiente de reubicación" cuyo plazo para elegir ya venció. */
+    public static function reubicacionesVencidas(): Collection
+    {
+        return self::query()
+            ->where('estado', self::ESTADO_PENDIENTE_REUBICACION)
+            ->where('fecha_hora_vencimiento', '<=', now())
+            ->get();
+    }
+
+    /** Pasó el plazo sin que el cliente eligiera: se cancela con reembolso del 100% (no se procesa). */
+    public function cancelarPorReubicacionVencida(): void
+    {
+        $this->cancelar('Cancelación automática: no elegiste otra salida dentro de los '.self::DIAS_PLAZO_REUBICACION
+            .' días posteriores a la cancelación de la salida. Motivo de la cancelación de la salida: '.$this->motivo_cancelacion);
     }
 
     // ========== CU 27 - GENERAR REPORTE PERIÓDICO ==========

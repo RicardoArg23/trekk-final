@@ -37,6 +37,7 @@ use Illuminate\Support\Facades\Storage;
  *  - Salidas próximas: a más de 48 hs (reservables, RN-01 del CU 9), con margen para cargar (24 hs)
  *    y verificar (12 hs) certificados, y alguna a más de 7 / 20 días para poder modificarla (CU 10).
  *  - Convenios de los refugios: cubren desde 90 días atrás hasta 180 días adelante.
+ *  - Laguna Esmeralda a 9 días: para cancelarla con el CU 11 y mostrar la reubicación (corrección 9).
  * La reserva con seña vence a las 24 hs de cargada (RF-17): conviene cargar el seeder el mismo día de la demo.
  */
 class EntregaSeeder extends Seeder
@@ -390,6 +391,17 @@ class EntregaSeeder extends Seeder
         $this->reserva('ana', $paquete, Reserva::ESTADO_CANCELADA, $this->haceDias(3, '11:30'), [$this->titular('ana')],
             motivo: 'Cancelación del paquete: el servicio de fotografía no está disponible en esa fecha.');
         $paquete->update(['estado' => Paquete::ESTADO_CANCELADO]);
+
+        // Corrección 9: para cancelar en la demo (CU 11). Laguna Esmeralda tiene otras salidas con lugar,
+        // así sus reservas quedan "Pendiente de reubicación": la del día 16 (“Esmeralda con traslado”,
+        // USD 5 más por persona) y la del día 27 (“Esmeralda esencial”, USD 5 menos por persona).
+        $salida = $this->salida('esmeralda', $this->dia(9), '09:30:00', 12, 65, 'elena', [], []);
+        $paquete = $this->paquete($salida, 'Esmeralda clásico', ['almuerzo']);
+        $this->reserva('juan', $paquete, Reserva::ESTADO_CONFIRMADA, $this->haceDias(2, '16:40'), [
+            $this->titular('juan'),
+            $this->acompanante('41000111', 'Laura', 'Pérez', '1992-07-20'),
+        ], alquiler: ['bastones' => 2]);
+        $this->reserva('valentina', $paquete, Reserva::ESTADO_CONFIRMADA, $this->haceDias(1, '11:25'), [$this->titular('valentina')]);
 
         // Sin reservas: se puede modificar o cancelar sin afectar a nadie (con certificado, a más de 20 días)
         $salida = $this->salida('aconcagua', $this->dia(34), '06:00:00', 6, 620, 'rocio', ['nicolas'], ['bolsa', 'mochila']);

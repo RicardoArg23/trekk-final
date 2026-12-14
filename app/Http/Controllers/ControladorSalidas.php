@@ -321,18 +321,33 @@ class ControladorSalidas extends Controller
             'motivo.max' => 'El motivo no puede superar los 1000 caracteres.',
         ]);
 
-        $reservas = $salida->cancelarEnCascada(trim($datos['motivo']));
+        ['reubicables' => $reubicables, 'canceladas' => $canceladas] =
+            $salida->cancelarEnCascada(trim($datos['motivo']));
 
         // Paso 7 (RN-04 y RN-05): motivo y, si hubo pagos, el reembolso a gestionar ante la empresa
-        $reservas->each(fn (Reserva $reserva) =>
+        $canceladas->each(fn (Reserva $reserva) =>
             $notificador->notificarCancelacion($reserva, ReservaCancelada::ORIGEN_SALIDA));
+        // Corrección 9: motivo y plazo para elegir otra salida o el reembolso
+        $reubicables->each(fn (Reserva $reserva) => $notificador->notificarReubicacionPendiente($reserva));
 
         // Paso 8
-        $clientes = $reservas->pluck('cliente_id')->unique()->count();
+        $mensaje = 'La Salida Programada fue cancelada correctamente.';
+        $clientes = $reubicables->concat($canceladas)->pluck('cliente_id')->unique()->count();
+        if ($clientes) {
+            $mensaje .= " Se notificó a {$clientes} " . ($clientes === 1 ? 'cliente' : 'clientes') . ': '
+                . $this->cantidadDeReservas($reubicables->count(), 'quedó pendiente de reubicación', 'quedaron pendientes de reubicación')
+                . ' y '
+                . $this->cantidadDeReservas($canceladas->count(), 'se canceló', 'se cancelaron')
+                . '.';
+        }
 
-        return redirect()->route('salidas.listar')
-            ->with('exito', 'La Salida Programada fue cancelada correctamente.'
-                . ($clientes ? " Se notificó a {$clientes} " . ($clientes === 1 ? 'cliente.' : 'clientes.') : ''));
+        return redirect()->route('salidas.listar')->with('exito', $mensaje);
+    }
+
+    /** "1 reserva se canceló" / "2 reservas se cancelaron" / "0 reservas se cancelaron". */
+    private function cantidadDeReservas(int $cantidad, string $singular, string $plural): string
+    {
+        return $cantidad === 1 ? "1 reserva {$singular}" : "{$cantidad} reservas {$plural}";
     }
 
     // ========== PROCESOS AUTOMÁTICOS (los dispara el scheduler, ver routes/console.php) ==========

@@ -7,6 +7,7 @@ const etiquetas = {
     CONFIRMADA: 'Confirmada',
     REALIZADA: 'Realizada',
     CANCELADA: 'Cancelada',
+    PENDIENTE_REUBICACION: 'Pendiente de reubicación',
     PENDIENTE_DE_PAGO_TOTAL: 'Pendiente de pago total',
     PAGO_COMPLETO: 'Pago completo',
     NO_REQUERIDO: 'No requerido',
@@ -32,6 +33,8 @@ const tonos = {
     REALIZADA: 'border-gray-200 bg-emerald-50/50 text-emerald-900',
     CANCELADA: peligro,
     INVALIDO: peligro,
+    // Corrección 9: la salida se canceló y el cliente tiene que elegir otra o el reembolso
+    PENDIENTE_REUBICACION: 'border-trekk-acento/40 bg-trekk-acento/10 text-trekk-acento',
 };
 
 export function etiquetaEstado(valor) {

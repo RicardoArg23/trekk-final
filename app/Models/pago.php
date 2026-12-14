@@ -43,4 +43,15 @@ class Pago extends Model
     public const MEDIOS_PAGO = ['Tarjeta de crédito', 'Tarjeta de débito', 'Mercado Pago'];
 
     public const RESULTADO_APROBADA = 'APROBADA';
+
+    // CU 22 - alternativo 3.1: tasa de conversión fija
+    public const TASA_USD_ARS = 1500;
+
+    /** Monto del pago en USD (los pagos en pesos se guardan en ARS). */
+    public function montoEnUsd(): float
+    {
+        return $this->moneda === 'ARS'
+            ? round((float) $this->monto / self::TASA_USD_ARS, 2)
+            : (float) $this->monto;
+    }
 }

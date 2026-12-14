@@ -841,10 +841,202 @@ class ControladorReservas extends Controller
         });
     }
 
+    // ========== CORRECCIÓN 9 - REUBICAR AL CLIENTE AL CANCELAR LA SALIDA (CU 11) ==========
+
+    public const MENSAJE_PLAZO_REUBICACION_VENCIDO =
+        'El plazo para elegir otra salida venció: la reserva se canceló y te corresponde el reembolso del 100% de lo abonado.';
+
+    /**
+     * Se invoca desde el CU 15 ("Reubicar"): salidas alternativas de la misma excursión con los
+     * paquetes que tienen lugar para todos los participantes, y lo que habría que pagar o reintegrar.
+     */
+    public function mostrarReubicacion(Request $request, Reserva $reserva)
+    {
+        $this->verificarQueSePuedeReubicar($request, $reserva);
+
+        $cantidad = $reserva->participantes()->count();
+        $abonado = $reserva->totalAbonado();
+        $alquiler = round(collect($reserva->detalleImporte()['equipamiento'])->sum('subtotal'), 2);
+        $precioActual = (float) $reserva->paquete->precio_calculado;
+
+        return response()->json([
+            'reserva' => [
+                'id' => $reserva->id,
+                'motivo' => $reserva->motivo_cancelacion,
+                'vencimiento' => $reserva->fecha_hora_vencimiento->format('Y-m-d H:i'),
+                'cantidad_participantes' => $cantidad,
+                'paquete' => $reserva->paquete->nombre,
+                'importe_total' => (float) $reserva->importe_total,
+                'abonado' => $abonado,
+            ],
+            'alternativas' => $reserva->alternativasDeReubicacion()
+                ->groupBy('salida_programada_id')
+                ->map(function ($paquetes) use ($cantidad, $abonado, $alquiler, $precioActual) {
+                    $salida = $paquetes->first()->salidaProgramada;
+
+                    return [
+                        'salida' => [
+                            'id' => $salida->id,
+                            'fecha_inicio' => $salida->fecha_inicio->format('Y-m-d'),
+                            'fecha_fin' => $salida->fecha_fin->format('Y-m-d'),
+                            'hora_de_salida' => $salida->hora_de_salida->format('H:i'),
+                        ],
+                        'paquetes' => $paquetes->map(function (Paquete $paquete) use ($cantidad, $abonado, $alquiler, $precioActual) {
+                            // Estimado: el equipamiento alquilado se confirma al reubicar, según el stock
+                            $saldo = round((float) $paquete->precio_calculado * $cantidad + $alquiler - $abonado, 2);
+
+                            return [
+                                ...$paquete->getDatos(),
+                                'precio' => (float) $paquete->precio_calculado,
+                                'diferencia_por_participante' => round((float) $paquete->precio_calculado - $precioActual, 2),
+                                'lugares_disponibles' => $paquete->getDisponibilidad()['lugares_disponibles'],
+                                'a_pagar' => max(0, $saldo),
+                                'a_reintegrar' => max(0, -$saldo),
+                            ];
+                        })->values(),
+                    ];
+                })
+                ->values(),
+        ]);
+    }
+
+    /**
+     * El cliente elige un paquete de otra salida: la reserva pasa a ese paquete con los mismos
+     * participantes (Reserva::reubicarEn). Si el paquete ya no tiene lugar, responde 422.
+     */
+    public function reubicarReserva(Request $request, Reserva $reserva, Notificador $notificador)
+    {
+        $this->verificarQueSePuedeReubicar($request, $reserva);
+        $idPaquete = (int) $request->validate([
+            'paquete_id' => ['required', 'integer'],
+        ], [
+            'paquete_id.required' => 'Elegí el paquete de la salida a la que querés pasarte.',
+        ])['paquete_id'];
+
+        $sinLugar = ['paquete_id' => 'El paquete elegido ya no tiene lugar para tu grupo o dejó de estar disponible. Elegí otro.'];
+
+        $resultado = DB::transaction(function () use ($reserva, $idPaquete, $sinLugar) {
+            // Se vuelve a leer bloqueada, para no reubicarla dos veces
+            $reserva = Reserva::lockForUpdate()->findOrFail($reserva->id);
+            abort_unless($reserva->admiteReubicacion(), 403, 'Esta reserva ya no puede cambiar de salida.');
+
+            $paquete = $reserva->alternativasDeReubicacion()->firstWhere('id', $idPaquete);
+            if (! $paquete) {
+                throw ValidationException::withMessages($sinLugar);
+            }
+
+            // Bloqueados, para que dos clientes no tomen el mismo lugar (como en el CU 14)
+            $salida = SalidaProgramada::lockForUpdate()->findOrFail($paquete->salida_programada_id);
+            $paquete->setRelation('salidaProgramada', $salida);
+            $paquete->refugio?->load(['convenios' => fn ($consulta) => $consulta->lockForUpdate()]);
+            if ($paquete->getDisponibilidad()['lugares_disponibles'] < $reserva->participantes()->count()) {
+                throw ValidationException::withMessages($sinLugar);
+            }
+
+            return ['reserva' => $reserva, ...$reserva->reubicarEn($paquete)];
+        });
+
+        $detalle = Reserva::detalleDeReubicacion($resultado);
+        // RF Notificar eventualidades: lo mismo que se muestra en pantalla
+        $notificador->notificarReubicacion($resultado['reserva'], $detalle);
+
+        return response()->json([
+            'mensaje' => implode(' ', $detalle),
+            'detalle' => $detalle,
+            'estado' => $resultado['estado'],
+        ]);
+    }
+
+    /**
+     * El cliente prefiere el reembolso: la reserva se cancela con reembolso del 100% de lo abonado
+     * (RN-04 del CU 11, se gestiona ante la empresa) y se le avisa por correo.
+     */
+    public function elegirReembolso(Request $request, Reserva $reserva, Notificador $notificador)
+    {
+        $this->verificarQueSePuedeReubicar($request, $reserva);
+
+        $reserva = DB::transaction(function () use ($reserva) {
+            $reserva = Reserva::lockForUpdate()->findOrFail($reserva->id);
+            abort_unless($reserva->admiteReubicacion(), 403, 'Esta reserva ya no puede cambiar de salida.');
+
+            $reserva->elegirReembolso();
+
+            return $reserva;
+        });
+
+        $notificador->notificarCancelacion($reserva, ReservaCancelada::ORIGEN_SALIDA);
+
+        $abonado = $reserva->totalAbonado();
+
+        return response()->json([
+            'mensaje' => 'La reserva fue cancelada.' . ($abonado > 0
+                ? ' Te corresponde el reembolso del 100% de lo abonado (USD ' . number_format($abonado, 2, ',', '.')
+                    . '): gestionalo directamente ante la empresa.'
+                : ''),
+        ]);
+    }
+
+    /**
+     * Precondición: reserva propia "Pendiente de reubicación" con el plazo vigente.
+     * Si el plazo ya venció, se cancela en el momento (como lo haría el proceso automático) y responde 410.
+     */
+    private function verificarQueSePuedeReubicar(Request $request, Reserva $reserva): void
+    {
+        if (! $reserva->perteneceA($request->user())) {
+            abort(403, 'Solo podés cambiar de salida tus propias reservas.');
+        }
+
+        if (! $reserva->estaPendienteDeReubicacion()) {
+            abort(403, 'Esta reserva no está pendiente de reubicación.');
+        }
+
+        if (! $reserva->temporizadorVigente()) {
+            $this->cancelarReubicacionVencida($reserva, app(Notificador::class));
+            abort(410, self::MENSAJE_PLAZO_REUBICACION_VENCIDO);
+        }
+    }
+
+    /**
+     * Corrección 9. Lo ejecuta el sistema cada minuto (comando reservas:cancelar-reubicaciones-vencidas).
+     * Las reservas "Pendiente de reubicación" cuyo plazo venció sin que el cliente eligiera pasan a
+     * "Cancelada", con reembolso del 100% (no se procesa), y se le avisa al cliente.
+     * Devuelve cuántas canceló.
+     */
+    public function cancelarReubicacionesVencidas(Notificador $notificador): int
+    {
+        $canceladas = 0;
+
+        foreach (Reserva::reubicacionesVencidas() as $reserva) {
+            if ($this->procesarSinFrenar(fn () => $this->cancelarReubicacionVencida($reserva, $notificador))) {
+                $canceladas++;
+            }
+        }
+
+        return $canceladas;
+    }
+
+    /** Se vuelve a leer bloqueada, por si el cliente eligió mientras tanto. Devuelve si la canceló. */
+    private function cancelarReubicacionVencida(Reserva $reserva, Notificador $notificador): bool
+    {
+        return DB::transaction(function () use ($reserva, $notificador) {
+            $reserva = Reserva::lockForUpdate()->find($reserva->id);
+
+            if (! $reserva?->estaPendienteDeReubicacion() || $reserva->temporizadorVigente()) {
+                return false;
+            }
+
+            $reserva->cancelarPorReubicacionVencida();
+            // RF Notificar eventualidades: motivo y reembolso del 100%
+            $notificador->notificarCancelacion($reserva, ReservaCancelada::ORIGEN_SALIDA);
+
+            return true;
+        });
+    }
+
     // ========== CU 22 - REGISTRAR PAGO DE RESERVA ==========
 
     // Alternativo 3.1: tasa de conversión fija
-    public const TASA_USD_ARS = 1500;
+    public const TASA_USD_ARS = Pago::TASA_USD_ARS;
 
     /**
      * CU 22 - pasos 1 y 2. Se invoca desde el CU 15 (total o saldo) o desde el CU 14 (seña o total).
