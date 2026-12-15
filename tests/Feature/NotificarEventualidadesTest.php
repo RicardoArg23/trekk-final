@@ -10,12 +10,16 @@ use App\Models\Paquete;
 use App\Models\Reserva;
 use App\Models\SalidaProgramada;
 use App\Models\User;
+use App\Notifications\CertificadoAVerificarEnSalida;
 use App\Notifications\NotificacionAlCliente;
 use App\Notifications\RecordatorioSalida;
 use App\Notifications\ReservaCancelada;
 use App\Notifications\ReservaConfirmada;
+use App\Notifications\ReubicacionPendiente;
+use App\Notifications\SalidaModificada;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\Markdown;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
@@ -283,5 +287,50 @@ class NotificarEventualidadesTest extends TestCase
 
         $this->assertStringContainsString('No corresponde el reintegro', $texto);
         $this->assertStringNotContainsString('reembolso', $texto);
+    }
+
+    // ---------- Plantilla y formato de los correos ----------
+
+    public function test_una_salida_de_un_dia_se_informa_con_una_sola_fecha_en_todos_los_correos(): void
+    {
+        $this->salida->update(['fecha_inicio' => '2026-10-23']);
+        $reserva = $this->reserva(Reserva::ESTADO_CONFIRMADA);
+        $reserva->update(['fecha_hora_vencimiento' => now()->addDays(3)]);
+
+        foreach ([
+            new RecordatorioSalida($reserva),
+            new ReservaConfirmada($reserva),
+            new ReservaCancelada($reserva, ReservaCancelada::ORIGEN_SALIDA),
+            new ReservaCancelada($reserva, ReservaCancelada::ORIGEN_RESERVA),
+            new SalidaModificada($reserva, []),
+            new CertificadoAVerificarEnSalida($reserva),
+            new ReubicacionPendiente($reserva),
+        ] as $aviso) {
+            $texto = $this->texto($aviso);
+
+            $this->assertStringContainsString('“Laguna de los Tres” del 23/10/2026, con salida a las 16:00 hs', $texto, $aviso::class);
+            $this->assertStringNotContainsString('al 23/10/2026', $texto, $aviso::class);
+        }
+    }
+
+    public function test_la_plantilla_esta_en_espanol_y_el_encabezado_no_muestra_la_url(): void
+    {
+        $this->app->setLocale('es');
+        config(['app.name' => 'Trekk', 'app.url' => 'http://127.0.0.1:8000']);
+        $reserva = $this->reserva(Reserva::ESTADO_PENDIENTE_REUBICACION);
+        $reserva->update(['fecha_hora_vencimiento' => now()->addDays(3)]);
+
+        // Es el correo que tiene botón: incluye todos los textos fijos de la plantilla
+        $mail = (new ReubicacionPendiente($reserva))->toMail($reserva->cliente->user);
+        $texto = (string) $this->app->make(Markdown::class)->renderText('notifications::email', $mail->data());
+        $html = (string) $mail->render();
+
+        $this->assertSame('Trekk', trim(strtok(trim($texto), "\n")));
+        foreach ([$texto, $html] as $version) {
+            $this->assertStringContainsString('Todos los derechos reservados.', $version);
+            $this->assertStringContainsString('Si tenés problemas para hacer clic en el botón', $version);
+            $this->assertStringNotContainsString('All rights reserved', $version);
+            $this->assertStringNotContainsString('having trouble', $version);
+        }
     }
 }

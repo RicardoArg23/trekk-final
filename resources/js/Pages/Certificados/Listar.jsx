@@ -192,6 +192,12 @@ function Filtros({ filtros, excursiones, salidas, hoy }) {
 
     const filtrar = (e) => {
         e.preventDefault();
+        // El calendario no deja elegir fechas pasadas, pero también se pueden escribir a mano
+        const pasadas = ['desde', 'hasta'].filter((nombre) => valores[nombre] && valores[nombre] < hoy);
+        if (pasadas.length > 0) {
+            setErrores(Object.fromEntries(pasadas.map((nombre) => [nombre, 'La fecha no puede ser anterior a hoy.'])));
+            return;
+        }
         aplicar(valores);
     };
 
@@ -240,12 +246,18 @@ function Filtros({ filtros, excursiones, salidas, hoy }) {
                 </label>
                 <label className="text-sm text-gray-700">
                     Salen desde
-                    <CampoFecha name="desde" value={valores.desde} onChange={cambiar} className={campo} />
+                    <CampoFecha name="desde" min={hoy} value={valores.desde} onChange={cambiar} className={campo} />
                     <InputError message={errores.desde} className="mt-1" />
                 </label>
                 <label className="text-sm text-gray-700">
                     Salen hasta
-                    <CampoFecha name="hasta" value={valores.hasta} onChange={cambiar} className={campo} />
+                    <CampoFecha
+                        name="hasta"
+                        min={valores.desde > hoy ? valores.desde : hoy}
+                        value={valores.hasta}
+                        onChange={cambiar}
+                        className={campo}
+                    />
                     <InputError message={errores.hasta} className="mt-1" />
                 </label>
             </div>

@@ -38,11 +38,17 @@ abstract class NotificacionAlCliente extends Notification implements ShouldQueue
             ->salutation("Saludos,\nEl equipo de Trekk");
     }
 
-    /** "Excursión del 10/11/2026 al 12/11/2026, con salida a las 08:30 hs". */
+    /**
+     * "Excursión del 10/11/2026 al 12/11/2026, con salida a las 08:30 hs" o, si empieza y
+     * termina el mismo día, "Excursión del 10/11/2026, con salida a las 08:30 hs".
+     */
     protected function descripcionSalida(SalidaProgramada $salida): string
     {
-        return '“' . $salida->excursion->nombre . '” del ' . $salida->fecha_inicio->format('d/m/Y')
-            . ' al ' . $salida->fecha_fin->format('d/m/Y')
+        $inicio = $salida->fecha_inicio->format('d/m/Y');
+        $fin = $salida->fecha_fin->format('d/m/Y');
+
+        return '“' . $salida->excursion->nombre . '” '
+            . ($inicio === $fin ? "del {$inicio}" : "del {$inicio} al {$fin}")
             . ', con salida a las ' . $salida->hora_de_salida->format('H:i') . ' hs';
     }
 
