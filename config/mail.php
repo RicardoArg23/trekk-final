@@ -115,4 +115,8 @@ return [
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 
+    // Demo con mails reales: usuario de Gmail (sin @gmail.com) con el que el EntregaSeeder arma
+    // los emails de los clientes (usuario+juan@gmail.com). Vacío: usa emails inventados.
+    'demo_base' => env('DEMO_MAIL_BASE'),
+
 ];

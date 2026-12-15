@@ -23,6 +23,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * Datos de demostración para la entrega: respetan las reglas de negocio y cada CU tiene algo que mostrar.
@@ -30,6 +31,8 @@ use Illuminate\Support\Facades\Storage;
  *
  * Usuarios: admin@trekk.com / admin123 y juan@test.com / password123.
  * El resto de los clientes usa la contraseña password123.
+ * Si DEMO_MAIL_BASE está definida en el .env, el email de cada cliente es un alias de ese Gmail
+ * (base+juan@gmail.com), para recibir los mails de la demo. El login por usuario (juan) no cambia.
  * Todas las personas son ficticias. Los importes están en USD.
  *
  * Todas las fechas son relativas al día en que se carga, así la demo sirve cualquier día:
@@ -103,7 +106,7 @@ class EntregaSeeder extends Seeder
             $user = User::create([
                 'name' => "$nombre $apellido",
                 'usuario' => $usuario,
-                'email' => $email,
+                'email' => $this->emailDeDemo($usuario) ?? $email,
                 'password' => $contrasena,
                 'rol' => Cliente::ROL_CLIENTE,
                 'email_verified_at' => now(),
@@ -118,6 +121,15 @@ class EntregaSeeder extends Seeder
                 'telefono' => '+54' . $telefono,
             ]);
         }
+    }
+
+    /** Alias de Gmail del cliente (base+usuario@gmail.com), o null si no se configuró DEMO_MAIL_BASE. */
+    private function emailDeDemo(string $usuario): ?string
+    {
+        // Acepta la base con o sin "@gmail.com"
+        $base = Str::before(trim((string) config('mail.demo_base')), '@');
+
+        return $base === '' ? null : "{$base}+{$usuario}@gmail.com";
     }
 
     private function crearEmpleados(): void

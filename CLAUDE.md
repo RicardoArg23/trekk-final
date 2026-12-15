@@ -22,6 +22,8 @@ php artisan test                                          # suite completa (~460
 - Sin `queue:listen` no sale ningún mail; sin `schedule:work` no corren los procesos automáticos.
 - Usuarios del `EntregaSeeder`: `admin@trekk.com` / `admin123` (Administrativo) y `juan@test.com` / `password123`
   (Cliente; el resto de los clientes usa la misma contraseña). El login acepta email o nombre de usuario (`admin`, `juan`, ...).
+- Mails reales en la demo: con `DEMO_MAIL_BASE` en el `.env` (usuario de Gmail, sin `@gmail.com`), los clientes del
+  `EntregaSeeder` quedan como `base+juan@gmail.com`, etc. Vacía, usa los emails inventados. El login por usuario no cambia.
 - Las fechas del `EntregaSeeder` son relativas al día de carga: recargarlo el día de la demo (la seña vence a las 24 h).
 - Para mostrar la reubicación: cancelar la salida de Laguna Esmeralda a 9 días (paquete "Esmeralda clásico",
   reservas de juan y valentina); sus alternativas son las salidas de Laguna Esmeralda a 16 y 27 días.
