@@ -15,7 +15,7 @@ como imágenes embebidas: el archivo pesa ~4 MB, filtrar las líneas `[imageN]: 
 ```bash
 php artisan migrate:fresh --seed --seeder=EntregaSeeder   # datos de demo
 iniciar.bat                                               # abre 4 ventanas: serve, vite, queue:listen, schedule:work
-php artisan test                                          # suite completa (~460 tests)
+php artisan test                                          # suite completa (~470 tests)
 ```
 
 - No usar `composer dev`: incluye `php artisan pail`, que en Windows no anda.
@@ -24,15 +24,42 @@ php artisan test                                          # suite completa (~460
   (Cliente; el resto de los clientes usa la misma contraseña). El login acepta email o nombre de usuario (`admin`, `juan`, ...).
 - Mails reales en la demo: con `DEMO_MAIL_BASE` en el `.env` (usuario de Gmail, sin `@gmail.com`), los clientes del
   `EntregaSeeder` quedan como `base+juan@gmail.com`, etc. Vacía, usa los emails inventados. El login por usuario no cambia.
-- Las fechas del `EntregaSeeder` son relativas al día de carga: recargarlo el día de la demo (la seña vence a las 24 h).
-- Para mostrar la reubicación: cancelar la salida de Laguna Esmeralda a 9 días (paquete "Esmeralda clásico",
-  reservas de juan y valentina); sus alternativas son las salidas de Laguna Esmeralda a 16 y 27 días.
+- Las fechas del `EntregaSeeder` son relativas al momento de carga: recargarlo 1 o 2 horas antes de la demo (la salida
+  al límite empieza a las 10 h y la seña vence a las 24 h). Después, todo se hace desde el navegador (ver "Guion de demo").
 
 Procesos automáticos (`routes/console.php`):
 - `reservas:cancelar-vencidas` cada minuto (RF-17).
 - `reservas:cancelar-reubicaciones-vencidas` cada minuto (corrección 9: plazo de reubicación vencido).
 - `salidas:finalizar` diario 00:05 (RF-31).
 - `salidas:recordatorios` diario 09:00 (recordatorio a `DIAS_ANTICIPACION_RECORDATORIO` = 2 días).
+
+## Guion de demo
+
+Escenarios del `EntregaSeeder` (los prueba `EntregaSeederTest`: si cambia uno, actualizar los dos). "Día N" = N días después
+de la carga. Con `iniciar.bat` abierto, el scheduler resuelve el 1 y el 2 solo, en el primer minuto.
+Clientes: contraseña `password123`; admin: `admin123`.
+
+| # | Escenario | Entrar como | Salida (paquete) | Qué hacer y qué tiene que pasar |
+|---|---|---|---|---|
+| 1 | Corrección 3: certificado sin verificar al límite | `admin` (reserva de ana) | Volcán Lanín, a 10 h de la carga (Lanín inmediato) | No se cancela. En Certificados aparece primera, "Verificar en salida", y en los participantes de la salida figura a verificar en el punto de encuentro. A ana le llega "Tu lugar está asegurado". Verificar como válido con la fecha del PDF → `CONFIRMADA` |
+| 2 | RF-17: sin certificado al límite | `diego` | La misma | Ya está `CANCELADA`, con el motivo automático, y le llegó el mail |
+| 3 | Corrección 3 y 7: realizada con certificado nunca verificado | `admin` | Volcán Lanín, hace 24 días (Lanín norte) | Salidas → Ver detalle: la reserva de lucas está `REALIZADA` y su requisito médico figura "Pendiente"; los de martin y valentina, "Cumplido" |
+| 4 | Corrección 9: reubicar sin certificado | `admin`, después `juan` y `valentina` | Laguna Esmeralda, día 9 (Esmeralda clásico) | Cancelar la salida → las dos quedan pendientes de reubicación, con mail. juan elige "Esmeralda con traslado" (día 16) → debe USD 10, con 24 h para pagar. valentina elige "Esmeralda esencial" (día 27) → `CONFIRMADA`, con USD 5 a reintegrar |
+| 5 | Corrección 9: el certificado cubre la alternativa | `admin`, después `camila` | Cerro Tronador, día 10 (Tronador anticipado) | Cancelar la salida; camila elige "Tronador clásico" (día 22) → `CONFIRMADA`, sin diferencia |
+| 6 | Corrección 9: el certificado no cubre la alternativa | `sofia` (después del 5) | La misma cancelación | sofia elige "Tronador clásico" → certificado `INVALIDO`, reserva `PENDIENTE` con el pago completo, y el mail pide cargar uno nuevo. Puede cargarlo desde Mis reservas |
+| 7 | Corrección 9: ya pendiente de reubicación | `lucas` | Laguna de los Tres, día 7, cancelada ayer (Tres de la semana) | Mis reservas muestra "Reubicar", con 2 días de plazo. "Tres esencial" (día 13) → `CONFIRMADA`; "Tres con traslado" → debe USD 25; "Prefiero el reembolso" → `CANCELADA` |
+| 8 | CU 11 sin alternativa | `admin` (reserva de martin) | Quebrada de las Señoritas, día 18 (Señoritas con almuerzo) | Cancelar la salida → la reserva queda `CANCELADA` y el mail informa el reembolso del 100% |
+| 9 | CU 19: inválido por vigencia | `admin` (reserva de martin) | Cerro Tronador, día 22 (Tronador clásico) | Certificados → Verificar → válido, con la fecha de emisión del PDF (hace 20 días) → `INVALIDO` porque no cubre el período, y mail a martin |
+| 10 | CU 17 y 19: cargar y verificar | `juan`, después `admin` | Volcán Lanín, día 19 (Lanín cumbre) | juan carga su certificado (PDF o imagen). admin verifica el de Laura (fecha del PDF) y el de juan (fecha de hoy) → con los dos válidos, `CONFIRMADA` |
+| 11 | CU 22: saldo de la seña | `juan` | Travesía al Refugio Frey, día 20 (Frey con refugio) | Pagar el saldo (50%) → `CONFIRMADA`. Si no paga en 24 h, RF-17 la cancela |
+| 12 | CU 20: conformidad | `juan` | Travesía al Refugio Frey, hace 43 días (Frey con noche en refugio) | Calificar por separado la salida y el paquete; no se puede repetir |
+| 13 | CU 10: modificar salida | `admin` | Laguna de los Tres, día 13 (Tres esencial / Tres con traslado) | Cambiar la hora o el guía → mail con los cambios a juan, ana y diego |
+| 14 | CU 14: sin lugares | `sofia` | Quebrada de las Señoritas, día 18 (Señoritas con almuerzo), antes del 8 | El cupo está completo (4 de 4): no se puede reservar |
+| 15 | CU 5: registrar paquete | `admin` | Travesía al Refugio Frey, día 41 (sin paquetes) | Registrar un paquete, con o sin refugio → los clientes ya ven la salida |
+| 16 | CU 27: por período | `admin` | Las 9 finalizadas | Reportes → Por período, con los últimos 90 días: clientes frecuentes y actividades más vendidas |
+| 17 | CU 27: valoraciones y guías | `admin` | Laguna de los Tres: hace 72 días (Elena), 50 (Pedro) y 12 (Tomás) | Reportes → Valoraciones, por excursión: la salida de Elena promedia 2 y la de Pedro 4,7. Por salida, los comentarios. No hay un reporte propio por guía: se comparan sus salidas |
+
+Los mails llegan al alias de cada cliente (`DEMO_MAIL_BASE`). Para repetir un escenario hay que recargar el seeder.
 
 ## Estructura
 

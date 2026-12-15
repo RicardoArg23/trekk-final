@@ -21,6 +21,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -36,12 +37,15 @@ use Illuminate\Support\Str;
  * Todas las personas son ficticias. Los importes están en USD.
  *
  * Todas las fechas son relativas al día en que se carga, así la demo sirve cualquier día:
- *  - Salidas finalizadas: entre 30 y 60 días atrás (CU 20 y CU 27).
+ *  - Salidas finalizadas: entre 12 y 80 días atrás, con los cuatro guías (CU 20 y CU 27).
+ *  - Ascenso al Volcán Lanín dentro de 10 horas: ya pasó el límite de 12 hs para verificar (corrección 3).
  *  - Salidas próximas: a más de 48 hs (reservables, RN-01 del CU 9), con margen para cargar (24 hs)
  *    y verificar (12 hs) certificados, y alguna a más de 7 / 20 días para poder modificarla (CU 10).
  *  - Convenios de los refugios: cubren desde 90 días atrás hasta 180 días adelante.
- *  - Laguna Esmeralda a 9 días: para cancelarla con el CU 11 y mostrar la reubicación (corrección 9).
- * La reserva con seña vence a las 24 hs de cargada (RF-17): conviene cargar el seeder el mismo día de la demo.
+ *  - Laguna Esmeralda a 9 días y Cerro Tronador a 10: para cancelarlas con el CU 11 y mostrar la
+ *    reubicación (corrección 9), sin certificado y con certificado.
+ * La reserva con seña vence a las 24 hs de cargada (RF-17) y la salida al límite empieza a las 10 hs:
+ * está pensado para cargarlo 1 o 2 horas antes de la demo. El guion de demo está en el CLAUDE.md.
  */
 class EntregaSeeder extends Seeder
 {
@@ -70,12 +74,18 @@ class EntregaSeeder extends Seeder
     {
         $this->hoy = now()->startOfDay();
 
-        $this->crearUsuarios();
-        $this->crearEmpleados();
-        $this->crearCatalogos();
-        $this->crearExcursiones();
-        $this->crearSalidasFinalizadas();
-        $this->crearSalidasProximas();
+        // Todo junto: si el scheduler está corriendo, no ve reservas a medio cargar (RF-17)
+        DB::transaction(function () {
+            $this->crearUsuarios();
+            $this->crearEmpleados();
+            $this->crearCatalogos();
+            $this->crearExcursiones();
+            $this->crearSalidasFinalizadas();
+            $this->crearMasSalidasFinalizadas();
+            $this->crearSalidasProximas();
+            $this->crearSalidaAlLimiteDeVerificacion();
+            $this->crearReubicaciones();
+        });
     }
 
     private function crearUsuarios(): void
@@ -316,6 +326,115 @@ class EntregaSeeder extends Seeder
         ]), 5, 'Guías muy profesionales en todo momento.', 4, null);
     }
 
+    /**
+     * CU 27: con las anteriores suman nueve salidas finalizadas de cuatro excursiones, al menos dos por
+     * guía. Hay excursiones con guías distintos y valoraciones dispares, para compararlos.
+     */
+    private function crearMasSalidasFinalizadas(): void
+    {
+        $inicio = $this->dia(-80);
+        $salida = $this->salida('esmeralda', $inicio, '09:30:00', 12, 55, 'rocio', [], []);
+        $traslado = $this->paquete($salida, 'Esmeralda de apertura', ['traslado']);
+        $fotos = $this->paquete($salida, 'Esmeralda con registro fotográfico', ['fotos']);
+        $this->finalizar($salida);
+
+        $this->conformidad($this->reserva('camila', $fotos, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 14, '10:10'), [
+            $this->titular('camila'),
+            $this->acompanante('45000666', 'Federico', 'Sosa', '1998-05-19'),
+        ]), 5, 'Rocío explicó la flora y la turbera con mucha paciencia.', 5, 'Las fotos quedaron espectaculares.');
+        $this->conformidad($this->reserva('martin', $traslado, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 10, '18:30'), [
+            $this->titular('martin'),
+            $this->acompanante('46000777', 'Paula', 'Acosta', '1983-02-14'),
+            $this->acompanante('46000779', 'Carla', 'Acosta', '1986-08-27'),
+        ]), 4, 'Ideal para ir en familia.', 3, 'El traslado pasó veinte minutos tarde.');
+        $this->conformidad($this->reserva('diego', $traslado, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 7, '09:00'), [
+            $this->titular('diego'),
+        ]), 5, null, 4, null);
+
+        // Misma excursión que la de Pedro (hace 50 días) y la de Tomás (hace 12), con peores valoraciones
+        $inicio = $this->dia(-72);
+        $salida = $this->salida('tres', $inicio, '07:30:00', 12, 90, 'elena', ['julieta'], ['bastones']);
+        $paquete = $this->paquete($salida, 'Tres con almuerzo', ['almuerzo']);
+        $this->finalizar($salida);
+
+        $this->conformidad($this->reserva('sofia', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 13, '11:40'), [
+            $this->titular('sofia'),
+        ]), 2, 'Salimos una hora tarde y no llegamos al mirador.', 4, 'La vianda, muy rica.');
+        $this->conformidad($this->reserva('valentina', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 11, '20:05'), [
+            $this->titular('valentina'),
+            $this->acompanante('43000333', 'Ignacio', 'Ríos', '1993-12-02'),
+        ]), 3, 'El paisaje es hermoso, pero el grupo se separó varias veces.', 3, null);
+        $this->conformidad($this->reserva('camila', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 8, '15:25'), [
+            $this->titular('camila'),
+        ]), 1, 'Nadie avisó que se suspendía el último tramo por el viento.', 2, 'La vianda llegó incompleta.');
+
+        $inicio = $this->dia(-64);
+        $salida = $this->salida('frey', $inicio, '08:00:00', 10, 110, 'pedro', ['nicolas'], ['bolsa']);
+        $refugio = $this->paquete($salida, 'Frey en refugio', ['seguro'], 'frey');
+        $carpa = $this->paquete($salida, 'Frey en carpa', ['seguro']);
+        $this->finalizar($salida);
+
+        $this->conformidad($this->reserva('ana', $refugio, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 16, '13:15'), [
+            $this->titular('ana'),
+            $this->acompanante('44000555', 'Pablo', 'Fernández', '1983-10-08'),
+        ]), 5, 'Pedro es un guía excelente, siempre pendiente de todos.', 4, 'El refugio es sencillo pero muy cálido.');
+        $this->conformidad($this->reserva('lucas', $carpa, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 12, '22:10'), [
+            $this->titular('lucas'),
+        ]), 5, 'Amanecer inolvidable en la laguna Toncek.', 1, 'La carpa tenía una varilla rota y entró agua.');
+        // Realizada sin calificar
+        $this->reserva('camila', $refugio, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 9, '17:45'), [$this->titular('camila')]);
+
+        $inicio = $this->dia(-38);
+        $salida = $this->salida('esmeralda', $inicio, '09:30:00', 12, 60, 'pedro', [], []);
+        $paquete = $this->paquete($salida, 'Esmeralda con almuerzo', ['almuerzo']);
+        $this->finalizar($salida);
+
+        $this->conformidad($this->reserva('ana', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 12, '12:00'), [
+            $this->titular('ana'),
+        ]), 5, 'Todo impecable, de principio a fin.', 5, 'Un guiso caliente en medio del valle: un diez.');
+        $this->conformidad($this->reserva('sofia', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 6, '08:50'), [
+            $this->titular('sofia'),
+            $this->acompanante('42000222', 'Bruno', 'Herrera', '1991-04-11'),
+        ]), 4, null, 5, null);
+
+        // Corrección 3: finalizó con un certificado cargado a tiempo que nunca se verificó. La reserva de
+        // Lucas quedó "Realizada" y en el detalle de la salida su requisito médico figura "Pendiente"
+        $inicio = $this->dia(-24);
+        $salida = $this->salida('lanin', $inicio, '06:30:00', 8, 260, 'rocio', ['nicolas'], ['crampones', 'casco']);
+        $paquete = $this->paquete($salida, 'Lanín norte', ['seguro'], 'lanin');
+        $this->finalizar($salida);
+
+        $emision = $this->diasAntesDe($inicio, 10, '00:00');
+        $reserva = $this->reserva('lucas', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 9, '19:20'), [
+            $this->titular('lucas', ['estado' => CertificadoMedico::ESTADO_PENDIENTE_DE_VERIFICACION, 'emision_en_archivo' => $emision]),
+        ]);
+        $reserva->update(['fecha_hora_aviso_verificacion_en_salida' => $this->diasAntesDe($inicio, 1, '18:31')]);
+        $this->conformidad($reserva, 4, 'Muy buena cordada. El certificado lo llevé en mano.', 4, null);
+        $valido = ['estado' => CertificadoMedico::ESTADO_VALIDO, 'emision' => $emision];
+        $this->conformidad($this->reserva('martin', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 9, '10:35'), [
+            $this->titular('martin', $valido),
+        ]), 3, 'El ritmo fue demasiado exigente para el grupo.', 2, 'Faltaban mantas en el refugio.');
+        $this->conformidad($this->reserva('valentina', $paquete, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 8, '21:15'), [
+            $this->titular('valentina', $valido),
+        ]), 5, 'Rocío nos dio mucha seguridad en el glaciar.', 4, 'Buena comida para la altura.');
+
+        $inicio = $this->dia(-12);
+        $salida = $this->salida('tres', $inicio, '07:30:00', 12, 95, 'tomas', [], ['bastones']);
+        $almuerzo = $this->paquete($salida, 'Tres clásico con almuerzo', ['almuerzo']);
+        $completo = $this->paquete($salida, 'Tres completo', ['almuerzo', 'traslado', 'fotos']);
+        $this->finalizar($salida);
+
+        $this->conformidad($this->reserva('diego', $completo, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 11, '16:55'), [
+            $this->titular('diego'),
+        ]), 3, 'Correcta, aunque esperaba más paradas para sacar fotos.', 5, 'El paquete completo vale cada peso.');
+        $this->conformidad($this->reserva('ana', $almuerzo, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 9, '14:20'), [
+            $this->titular('ana'),
+            $this->acompanante('44000555', 'Pablo', 'Fernández', '1983-10-08'),
+        ]), 4, 'Tomás es muy claro con las indicaciones de seguridad.', 4, null);
+        // Realizada sin calificar
+        $this->reserva('camila', $almuerzo, Reserva::ESTADO_REALIZADA, $this->diasAntesDe($inicio, 5, '09:30'), [$this->titular('camila')]);
+    }
+
     // ---------- Salidas próximas (entre 6 y 41 días adelante) ----------
 
     private function crearSalidasProximas(): void
@@ -367,7 +486,10 @@ class EntregaSeeder extends Seeder
         // Juan carga su certificado con el CU 17 y el de Laura se verifica con el CU 19
         $this->reserva('juan', $paquete, Reserva::ESTADO_PENDIENTE, $this->haceDias(2, '21:00'), [
             $this->titular('juan', []),
-            $this->acompanante('41000111', 'Laura', 'Pérez', '1992-07-20', ['estado' => CertificadoMedico::ESTADO_PENDIENTE_DE_VERIFICACION]),
+            $this->acompanante('41000111', 'Laura', 'Pérez', '1992-07-20', [
+                'estado' => CertificadoMedico::ESTADO_PENDIENTE_DE_VERIFICACION,
+                'emision_en_archivo' => $this->haceDias(3, '00:00'),
+            ]),
         ]);
         // Emitido hace 3 días: la vigencia (30 días) cubre la salida completa
         $this->reserva('martin', $paquete, Reserva::ESTADO_CONFIRMADA, $this->haceDias(5, '09:10'), [
@@ -392,7 +514,10 @@ class EntregaSeeder extends Seeder
         // Con certificado y a más de 20 días: se puede modificar con el CU 10 (notifica a sus clientes)
         $salida = $this->salida('tronador', $this->dia(26), '07:00:00', 8, 290, 'elena', ['julieta'], ['crampones', 'casco']);
         $paquete = $this->paquete($salida, 'Tronador con refugio', ['seguro'], 'meiling');
-        $pendiente = ['estado' => CertificadoMedico::ESTADO_PENDIENTE_DE_VERIFICACION];
+        $pendiente = [
+            'estado' => CertificadoMedico::ESTADO_PENDIENTE_DE_VERIFICACION,
+            'emision_en_archivo' => $this->haceDias(1, '00:00'),
+        ];
         $this->reserva('valentina', $paquete, Reserva::ESTADO_PENDIENTE, $this->haceDias(1, '12:00'), [$this->titular('valentina', $pendiente)]);
         $this->reserva('diego', $paquete, Reserva::ESTADO_PENDIENTE, $this->haceDias(1, '22:40'), [$this->titular('diego', $pendiente)]);
 
@@ -422,6 +547,66 @@ class EntregaSeeder extends Seeder
 
         // Sin paquetes: lista para registrar uno con el CU 5
         $this->salida('frey', $this->dia(41), '08:00:00', 10, 120, 'pedro', [], ['bolsa']);
+    }
+
+    /**
+     * Corrección 3: una salida con certificado que empieza a las 10 hs de cargado el seeder, ya pasado el
+     * límite de verificación (12 hs). Lo resuelve el scheduler (reservas:cancelar-vencidas) al minuto.
+     */
+    private function crearSalidaAlLimiteDeVerificacion(): void
+    {
+        $inicio = now()->addHours(10)->startOfMinute();
+        $salida = $this->salida('lanin', $inicio->toDateString(), $inicio->format('H:i:s'), 8, 270, 'tomas', ['julieta'], ['crampones', 'casco']);
+        $paquete = $this->paquete($salida, 'Lanín inmediato', ['seguro'], 'lanin');
+
+        // Cargó el certificado a tiempo y no se verificó: no se cancela, se verifica en la salida
+        // y le llega el mail "Tu lugar está asegurado"
+        $this->reserva('ana', $paquete, Reserva::ESTADO_PENDIENTE, $this->haceDias(6, '10:30'), [
+            $this->titular('ana', [
+                'estado' => CertificadoMedico::ESTADO_PENDIENTE_DE_VERIFICACION,
+                'emision_en_archivo' => $this->haceDias(7, '00:00'),
+            ]),
+        ]);
+
+        // Nunca cargó el certificado: el scheduler la cancela (RF-17) y le avisa
+        $this->reserva('diego', $paquete, Reserva::ESTADO_PENDIENTE, $this->haceDias(5, '17:10'), [$this->titular('diego')]);
+    }
+
+    /** Corrección 9 con certificado médico, y una reserva que ya está pendiente de reubicación. */
+    private function crearReubicaciones(): void
+    {
+        // Alternativa a 22 días, con el mismo precio que la que se cancela y que la del día 26
+        $salida = $this->salida('tronador', $this->dia(22), '07:00:00', 8, 290, 'rocio', [], ['crampones', 'casco']);
+        $paquete = $this->paquete($salida, 'Tronador clásico', ['seguro'], 'meiling');
+        // Certificado emitido hace 20 días: vence antes de la salida, así que al verificarlo (CU 19, 7.1)
+        // con esa fecha queda inválido por vigencia
+        $this->reserva('martin', $paquete, Reserva::ESTADO_PENDIENTE, $this->haceDias(4, '20:40'), [
+            $this->titular('martin', [
+                'estado' => CertificadoMedico::ESTADO_PENDIENTE_DE_VERIFICACION,
+                'emision_en_archivo' => $this->haceDias(20, '00:00'),
+            ]),
+        ]);
+
+        // Para cancelar en la demo (CU 11). Los dos certificados cubren esta salida (días 10 a 12)
+        $salida = $this->salida('tronador', $this->dia(10), '07:00:00', 8, 290, 'tomas', [], ['crampones', 'casco']);
+        $paquete = $this->paquete($salida, 'Tronador anticipado', ['seguro'], 'meiling');
+        // Emitido ayer: vence el día 29 y también cubre las alternativas -> "Confirmada"
+        $this->reserva('camila', $paquete, Reserva::ESTADO_CONFIRMADA, $this->haceDias(1, '09:45'), [
+            $this->titular('camila', ['estado' => CertificadoMedico::ESTADO_VALIDO, 'emision' => $this->haceDias(1, '00:00')]),
+        ]);
+        // Emitido hace 15 días: vence el día 15 y no las cubre -> certificado inválido y "Pendiente"
+        $this->reserva('sofia', $paquete, Reserva::ESTADO_CONFIRMADA, $this->haceDias(14, '18:20'), [
+            $this->titular('sofia', ['estado' => CertificadoMedico::ESTADO_VALIDO, 'emision' => $this->haceDias(15, '00:00')]),
+        ]);
+
+        // Salida cancelada ayer: a Lucas le quedan 2 de los 3 días para reubicarse en la del día 13, por el
+        // mismo importe (“Tres esencial”) o con diferencia a pagar (“Tres con traslado”), o pedir el reembolso
+        $motivo = 'Derrumbe en el tramo final del sendero.';
+        $salida = $this->salida('tres', $this->dia(7), '07:30:00', 12, 95, 'rocio', [], []);
+        $paquete = $this->paquete($salida, 'Tres de la semana', ['almuerzo']);
+        $reserva = $this->reserva('lucas', $paquete, Reserva::ESTADO_PENDIENTE_REUBICACION, $this->haceDias(8, '12:15'), [$this->titular('lucas')], motivo: $motivo);
+        $reserva->update(['fecha_hora_vencimiento' => now()->subDay()->addDays(Reserva::DIAS_PLAZO_REUBICACION)]);
+        $salida->cancelar($motivo);
     }
 
     // ---------- Ayudas ----------
@@ -528,7 +713,8 @@ class EntregaSeeder extends Seeder
 
         $this->pago($reserva, $tipoPago, $moneda, $registro);
 
-        if ($estado !== Reserva::ESTADO_CANCELADA) {
+        // Una "Pendiente de reubicación" tampoco ocupa lugar (corrección 9)
+        if (! in_array($estado, [Reserva::ESTADO_CANCELADA, Reserva::ESTADO_PENDIENTE_REUBICACION], true)) {
             $this->retenerRecursos($paquete, count($participantes), $estado);
         }
 
@@ -566,11 +752,14 @@ class EntregaSeeder extends Seeder
     {
         $ruta = "certificados/entrega-{$participante->id}.pdf";
         $emision = isset($datos['emision']) ? Carbon::parse($datos['emision']) : null;
+        // La que se lee en el PDF: en los que faltan verificar, es la que ingresa el Administrativo (CU 19)
+        $enArchivo = $emision ?? (isset($datos['emision_en_archivo']) ? Carbon::parse($datos['emision_en_archivo']) : null);
 
         Storage::put($ruta, Pdf::loadHTML(
             '<h2>Certificado médico de ejemplo</h2>'
             . "<p>Paciente: {$participante->nombre} {$participante->apellido}, DNI {$participante->dni}.</p>"
             . '<p>Apto para actividad física de montaña.</p>'
+            . ($enArchivo ? "<p><strong>Fecha de emisión: {$enArchivo->format('d/m/Y')}</strong></p>" : '')
             . '<p><em>Documento ficticio, generado para la demostración de Trekk.</em></p>'
         )->output());
 
@@ -614,12 +803,17 @@ class EntregaSeeder extends Seeder
     /** CU 20: la salida y el paquete se califican por separado, cada uno con su comentario opcional. */
     private function conformidad(Reserva $reserva, int $valoracionSalida, ?string $comentarioSalida, int $valoracionPaquete, ?string $comentarioPaquete): void
     {
-        Conformidad::create([
+        $conformidad = new Conformidad([
             'reserva_id' => $reserva->id,
             'valoracion_salida' => $valoracionSalida,
             'comentario_salida' => $comentarioSalida,
             'valoracion_paquete' => $valoracionPaquete,
             'comentario_paquete' => $comentarioPaquete,
         ]);
+
+        // Registrada entre 1 y 3 días después de terminar la salida (es la fecha que muestra el reporte)
+        $conformidad->created_at = $reserva->paquete->salidaProgramada->fecha_fin->copy()
+            ->addDays(1 + $reserva->id % 3)->setTime(20, 15);
+        $conformidad->save();
     }
 }
