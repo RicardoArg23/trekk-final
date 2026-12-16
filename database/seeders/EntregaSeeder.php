@@ -257,6 +257,9 @@ class EntregaSeeder extends Seeder
                 'Calzado cómodo y agua.', 'Valle Grande, San Rafael'],
         ];
 
+        // Las demás muestran una foto genérica
+        $imagenes = ['esmeralda' => 'laguna-esmeralda.jpg', 'uquia' => 'quebrada-de-las-senoritas.webp'];
+
         foreach ($excursiones as [$clave, $nombre, $descripcion, $dificultad, $duracion, $recorrido, $etapas, $experiencia, $menores, $certificado, $equipamiento, $encuentro]) {
             $this->excursiones[$clave] = Excursion::create([
                 'nombre' => $nombre,
@@ -270,9 +273,19 @@ class EntregaSeeder extends Seeder
                 'requiere_certificado_medico' => $certificado,
                 'equipamiento_obligatorio' => $equipamiento,
                 'punto_de_encuentro' => $encuentro,
+                'imagen' => isset($imagenes[$clave]) ? $this->imagen($imagenes[$clave]) : null,
                 'estado' => $clave === 'atuel' ? Excursion::ESTADO_INACTIVA : Excursion::ESTADO_ACTIVA,
             ]);
         }
+    }
+
+    /** Copia la foto de database/seeders/imagenes al disco privado donde las guarda el CU 1. */
+    private function imagen(string $archivo): string
+    {
+        $ruta = "excursiones/{$archivo}";
+        Storage::put($ruta, file_get_contents(database_path("seeders/imagenes/{$archivo}")));
+
+        return $ruta;
     }
 
     // ---------- Salidas ya realizadas: alimentan el CU 20 y el CU 27 ----------

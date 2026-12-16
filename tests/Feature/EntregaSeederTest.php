@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\CertificadoMedico;
 use App\Models\Cliente;
 use App\Models\Conformidad;
+use App\Models\Excursion;
 use App\Models\Paquete;
 use App\Models\Participante;
 use App\Models\Reserva;
@@ -245,6 +246,12 @@ class EntregaSeederTest extends TestCase
         // Los clientes usan los alias de DEMO_MAIL_BASE
         User::where('rol', Cliente::ROL_CLIENTE)->get()
             ->each(fn (User $user) => $this->assertSame("demo+{$user->usuario}@gmail.com", $user->email));
+
+        // Las dos excursiones con foto propia la muestran
+        $conImagen = Excursion::whereNotNull('imagen')->orderBy('nombre')->get();
+        $this->assertSame(['Laguna Esmeralda', 'Quebrada de las Señoritas'], $conImagen->pluck('nombre')->all());
+        $conImagen->each(fn (Excursion $excursion) => $this->actingAs($this->usuario('juan'))
+            ->get(route('excursiones.imagen', $excursion))->assertOk());
 
         foreach (SalidaProgramada::with('empleados')->get() as $salida) {
             // El cupo disponible coincide con los participantes que ocupan lugar
